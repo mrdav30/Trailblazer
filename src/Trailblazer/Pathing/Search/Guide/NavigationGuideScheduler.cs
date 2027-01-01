@@ -527,9 +527,12 @@ internal sealed partial class NavigationGuideScheduler
 
     private void AddMember(NavigationGuideRequest request)
     {
-        if (_cohortFlavor is NavigationGuideRequestFlavor.TopDown or NavigationGuideRequestFlavor.SideView
-            && !_multiplePlanarStarts && _cohortCount > 0 && request.Algorithm == PathAlgorithm.FlowField)
-            _multiplePlanarStarts = ((INavigationPlanarGuideRequest)request).PlanarQuery.Start != _cohortPlanarQuery.Start;
+        if (request.Flavor is NavigationGuideRequestFlavor.TopDown or NavigationGuideRequestFlavor.SideView)
+        {
+            request.PlanarStartVersion = 0;
+            if (!_multiplePlanarStarts && _cohortCount > 0 && request.Algorithm == PathAlgorithm.FlowField)
+                _multiplePlanarStarts = ((INavigationPlanarGuideRequest)request).PlanarQuery.Start != _cohortPlanarQuery.Start;
+        }
         _cohort[_cohortCount++] = request;
         _cohortPending++;
         request.InCohort = true;

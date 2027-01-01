@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-083`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-085`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -23,8 +23,19 @@ correctness defects.
 ## Active Signals
 
 Follow the [work order](feature-work-overview.md#active-coordination).
-The [joint plan](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md)
-for #077 and #078 precedes the next investigation.
+
+<a id="trb-benchmark-084"></a>
+
+### TRB-Benchmark-084 - Repeated offers of short regional fields
+
+**High.** In [D5's 1,000-reader run](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#a-thousand-independent-readers)
+on `614fe355`, forward spatial Flow checked 23,607 candidates
+and finished on frame 4,911. Reversing needed 1,087 and finished
+on 572 but delayed first transfer from 13 to 118. Isolate repeated
+start admission across successive builds. Compare retaining a proved
+start with the [exact Flow controls](#trb-benchmark-068---cold-flow-crowd-starts).
+Preserve early transfers, per-reader budget and capacity checks and
+stop reuse across publication.
 
 <a id="trb-benchmark-079"></a>
 
@@ -68,6 +79,13 @@ revision twice and verifying identical outcomes. Refresh the historical
 [Flow/500 result](#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
 before comparing optimizations. The 2 ms navigation target remains
 unmet. Keep that accepted decision separate from this measurement work.
+Include the [D5 sparse gate controls](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#sparse-maps-and-publication).
+Reversing blocked Flow changed the last transfer from 56 to 153 frames
+on rectangles and 90 to 167 on hexes. Record submission order, first
+answer and total builds alongside the final transfer. Repeat the
+[64-walker spatial timings](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#whole-frame-cost).
+After the gate closed, A* started the last walker 51 frames earlier
+at 7.4% more trip cycles. A distant edit saved 25% instead.
 
 ## Experimental Signals
 
@@ -98,11 +116,25 @@ condition holds.
 
 <a id="closed-signals"></a>
 
+<a id="trb-benchmark-083"></a>
+
+### TRB-Benchmark-083 - Restart regional sharing after a planar edit
+
+**Resolved 2026-12-31 (high).** Suppressing the center on frame four of
+[D5's Flow trip](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#planar-trips-and-live-edits)
+disabled sharing for the rest of the wave. The next builder now proves
+the destination again. Each deferred start must qualify on that graph.
+At 64 walkers, stationary actor-frames after first movement fell from
+540 to 48 top-down and 664 to 52 side-view. Reopen if another edit or
+capacity retry makes followers repeat a valid scan despite ample room.
+Track the [half-step reversal](issue-tracker.md#trb-issue-198---planar-reversal-after-a-live-edit)
+separately.
+
 <a id="trb-benchmark-078"></a>
 
 ### TRB-Benchmark-078 - Distant edits invalidate regional guides
 
-**Resolved 2026-12-31 (high).** [D1](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d1--validate-named-regions-after-publication)
+**Resolved 2026-12-31 (high).** [D1](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d1--validate-named-regions-after-publication)
 removed all 64 A* or two Flow rebuilds after a distant overlay for fully
 tracked, named Solid regions. Reopen if the [same control](done/benchmark-signal-evidence.md#which-edits-matter)
 rebuilds again, or if broader reuse can prove missing or masked candidates
@@ -112,12 +144,14 @@ within the existing budgets.
 
 ### TRB-Benchmark-077 - Repeated discovery of a shared goal region
 
-**Promoted 2026-12-31 (high).** [D2 and D3](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
+**Resolved 2026-12-31 (high).** [D2 and D3](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
 cut 2,304 spatial checks to 99. The 64-reader planar Flow waves finished
 on frame 9 instead of 117 or 144. Earlier delivery concentrated work.
-[D4](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d4--bound-the-work-in-a-busy-frame)
+[D4](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d4--bound-the-work-in-a-busy-frame)
 kept the defaults and cut 239 checks to 99 at 240 lookups per frame.
-Verify movement and spacing in [D5](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1).
+[D5](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1)
+verified whole trips. Reopen on repeated scans of eligible goals in
+the same frozen queue with enough room for capture and replay.
 
 <a id="trb-benchmark-076"></a>
 

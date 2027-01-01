@@ -47,6 +47,51 @@ public sealed partial class NavigationGuideSchedulingTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void HeldRegionStillLeadsToTheSameGoalWhenAnotherMapLeaves(PathAlgorithm algorithm)
+    {
+        using var context = CreateRegionWorld(algorithm, out var query);
+        using var request = Schedule(context, query);
+        Complete(context, request);
+        var store = context.Pathing.NavigationGraphStore;
+        Assert.Equal(1, store.Current.FindMapOrdinal("road"));
+
+        // Remove only the navigation map. Removing its grid would also change the raw world.
+        var remove = new NavigationMapRemoveOperation("far", 4, context.FrameCount + 1);
+        Assert.True(context.Pathing.Admit(remove));
+        GuidedPathTestScene.AdvanceUntilApplied(context, remove.Receipt);
+        Assert.Equal(0, store.Current.FindMapOrdinal("road"));
+
+        var goal = query.Start.Position + Vector3d.Right * (Fixed64)3;
+        if (algorithm == PathAlgorithm.AStar)
+        {
+            Assert.True(request.TryTakeGuide(out var result));
+            using var guide = result!.Value;
+            for (int i = 1; i < guide.StepCount; i++)
+                Assert.Equal(NavigationGuideStatus.Success, guide.TryAdvanceStep());
+            Assert.Equal(NavigationGuideStatus.Success, guide.TryGetCurrentStep(out var step));
+            Assert.Equal("road", step.Address.MapId);
+            Assert.Equal(goal, step.Position);
+        }
+        else
+        {
+            Assert.True(request.TryTakeFlowField(out var result));
+            using var field = result!.Value;
+            var budget = context.Settings.GuideSampleBudget;
+            var foot = query.Start.Position;
+            for (int i = 0; i < 3 && foot != goal; i++)
+            {
+                Assert.Equal(NavigationGuideStatus.Success, field.TrySample(foot, budget, out var sample));
+                foot = sample.Target;
+            }
+            Assert.Equal(goal, foot);
+            Assert.Equal(NavigationGuideStatus.Success, field.TrySample(foot, budget, out var end));
+            Assert.True(end.IsGoalReached);
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void RejectedRegionalCandidatesStillDependOnTheirPage(PathAlgorithm algorithm)
     {
         // The old path ends at 63. All candidates on the next page initially lack clearance.

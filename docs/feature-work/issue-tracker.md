@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-198`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-200`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,36 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-199 - A default map loses untouched cells after an overlay
+
+**P1, confirmed.** On `5184875d` and the D5 build (Release, .NET 10),
+publish a top-down grid (0,0,0)…(4,1,0), layer 1 at Y = ½, with
+`SetDefaultCell(Open)`. Wait six frames and check X = 0…4. Suppress
+only (0,1,0). Immediate Flow from X = 2 to 4 with body radius ¼ and
+arrival radius one now returns `InvalidStart`. X = 1…4 stay absent
+for 100 frames despite a materialized map. Explicit `AddCell` entries
+survive. Scheduled requests show the same failure.
+
+[Materialization](../../src/Trailblazer/Pathing/Graph/Cells/NavigationMapInstance.cs)
+sets the slot generation to 1. The [overlay](../../src/Trailblazer/Pathing/Map/Operations/Candidates/NavigationOverlayFoldWork.cs)
+carries 0. [Publication](../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.StructuralPreparationWork.cs)
+then rebuilds five slots as one. Reconcile the generations and check
+untouched slots, route validity and restoration for both planar modes
+and spatial defaults. Preserve the edit and stale old leases as needed.
+
+### TRB-Issue-198 - Planar reversal after a live edit
+
+**P2, investigating.** A top-down or side-view walker can turn back
+half a cell when its regional Flow guide goes stale. On `5184875d`
+and `614fe355` (Release, .NET 10) use [the D5 line](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#planar-trips-and-live-edits)
+at 16 Hz. Schedule X = 0 toward X = 18 with radius three and accept
+½ unit per frame. After reaching ½ on frame two, suppress cell 18
+before frame three. The walker returns to zero before moving forward
+to 15. Editing one frame later at X = 1 avoids the reversal.
+
+Check whether reacquisition can prove a legal forward join from
+the accepted pose in both modes. Preserve support, action order and
+the fallback to a legal anchor when that proof fails.
 
 ## Resolved Issues
 

@@ -24,8 +24,9 @@ instead of burying it in notes.
 
 Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Finish [Deterministic Goal-Region Acquisition and Reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1).
-   Review D4 reader peaks, then check first movement, arrivals and spacing.
+1. Fix [default map overlays](issue-tracker.md#trb-issue-199---a-default-map-loses-untouched-cells-after-an-overlay),
+   then investigate the [planar reversal](issue-tracker.md#trb-issue-198---planar-reversal-after-a-live-edit).
+   Check [regional Flow starts](benchmark-signal-hardening-backlog.md#trb-benchmark-084) under pressure.
 2. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
    with GridForge, then refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
    and [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).

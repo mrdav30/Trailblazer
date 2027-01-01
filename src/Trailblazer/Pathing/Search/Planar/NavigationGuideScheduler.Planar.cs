@@ -83,7 +83,7 @@ internal sealed partial class NavigationGuideScheduler
             _planarWork = pathing.NavigationAStarAdmissionGate.BeginScheduledPlanar(world, planar.PlanarQuery, planar.SideViewProfile);
 
         if (skipped)
-            DeferPlanar(request);
+            Complete(request, NavigationGuideStatus.Pending);
         else if (_planarWork == null)
             RejectGraphAdmission(request, NavigationGuideStatus.CapacityExceeded);
         else
@@ -101,9 +101,18 @@ internal sealed partial class NavigationGuideScheduler
         if (_flowReuseDisabled || (region ? _cohortCount < 2 : !_multiplePlanarStarts))
             return;
 
-        // All admissions in this cohort must describe one publication.
-        // Keep a live pin separate from the next builder's headroom check.
-        if ((_planarGraphVersion != 0 && _planarGraphVersion != graphVersion)
+        // A follower cannot refresh the evidence owned by a previous builder.
+        // A new regional builder always checks the entire destination, so it
+        // can replace that evidence. An exact search keeps its original frontier.
+        if (region && _sharedAdmission)
+        {
+            _usePlanarGoals = _planarGraphVersion == graphVersion
+                && _source.AStar!.Payload.GuidePoints[0].Address.MapId == planar.PlanarQuery.Start.MapId
+                && HasPlanarHeadroom(planar, algorithm);
+            return;
+        }
+
+        if ((!region && _planarGraphVersion != 0 && _planarGraphVersion != graphVersion)
             || (!_sharedAdmission && !HasPlanarHeadroom(planar, algorithm)))
         {
             _flowReuseDisabled = true;
@@ -114,19 +123,16 @@ internal sealed partial class NavigationGuideScheduler
             _planarContinuation ??= new NavigationPlanarFlowContinuation();
         else
         {
-            // The cohort fixes the mode, profile and destination. A different
-            // source map can change the planar embedding, so resolve it in full.
             _planarGoals ??= new NavigationPlanarRegionAdmission();
-            _usePlanarGoals = !_sharedAdmission ||
-                (_source.AStar!.Payload.GuidePoints[0].Address.MapId == planar.PlanarQuery.Start.MapId
-                && HasPlanarHeadroom(planar, algorithm));
+            _usePlanarGoals = true;
         }
     }
 
     // A match and a promotion always re-admit. When the pin fills the
     // last slot, keep ordinary pacing even for a known mismatch.
     private long PlanarMismatchVersion(NavigationGuideRequest request, INavigationPlanarGuideRequest planar) =>
-        _sharedAdmission && request.PlanarStartAdmitted && !_flowReuseDisabled
+        _sharedAdmission && !_flowReuseDisabled && request.PlanarStartVersion != 0
+            && request.PlanarStartVersion == _planarGraphVersion
             && planar.PlanarQuery.Start != _source.AStar!.Payload.GuidePoints[0].Address
             && HasPlanarHeadroom(planar, request.Algorithm)
             ? _planarGraphVersion : 0;
@@ -143,12 +149,6 @@ internal sealed partial class NavigationGuideScheduler
         return nodes > 0 && cache.HasPlanarHeadroom(FrozenReaderCount(),
             NavigationPlanarGuidePayload.MeasureBytes(points, planar.PlanarQuery.AllowTransitions ? nodes - 1 : 0,
                 regional: planar.PlanarQuery.ArrivalRadius != 0));
-    }
-
-    private void DeferPlanar(NavigationGuideRequest request)
-    {
-        request.PlanarStartAdmitted = true;
-        Complete(request, NavigationGuideStatus.Pending);
     }
 
     // Only after a complete fan-out can we account for every reader.
@@ -214,9 +214,8 @@ internal sealed partial class NavigationGuideScheduler
         {
             var checkout = CheckoutPlanar(planar);
             if (checkout == NavigationGuideStatus.Pending)
-                DeferPlanar(request);
-            else
-                Complete(request, checkout);
+                request.PlanarStartVersion = work.GraphVersion;
+            Complete(request, checkout);
             return false;
         }
         var cache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;

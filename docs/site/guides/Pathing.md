@@ -396,6 +396,9 @@ Each walker still proves its own start and pays the full query budget for
 the destination. Once Flow knows that a waiting walker starts elsewhere,
 it can skip repeated offers of the wrong route. When that walker gets its
 turn to build, it checks the region again and starts a fresh search.
+If the map changes while walkers wait, the next builder proves the
+destination on the new graph. Walkers can share that check again,
+but each must still qualify from its own start on that graph.
 With too little room for readers, the scheduler uses ordinary admission.
 
 Top-down and side-view guides use active A* lease capacity for both
@@ -412,8 +415,14 @@ same named destination and arrival radius. The scheduler can scan the plaza
 once and let each walker find its own cheapest reachable finish. They can
 stop on different edges. Neither walker reserves a place.
 
-This works for scheduled A* and Flow orders on a single visible Solid
-grid with transitions off. The scheduler keeps up to two scans for orders
+When you test a rally, keep the first arrivals in the scene. Check
+the distance between their bodies as well as how many reached the
+region. Two walkers can finish at different points and still overlap.
+A [movement group](NavSteering.md#movement-groups) can influence their
+approach. The host decides how much space to leave between them.
+
+The scheduler shares destination scans for A* and Flow orders on a single
+visible Solid grid with transitions off. It keeps up to two scans for orders
 already in the queue. Different starts are fine. Match the algorithm,
 destination, body, traversal, policy and field settings. Every order needs
 enough budget to scan the region on its own, even on a cache hit.
@@ -670,6 +679,11 @@ algorithm, up to 16 MiB for A* and 32 MiB for Flow. When a new result
 needs room, the cache evicts the least recently used entries first.
 Eviction alone leaves an outstanding lease usable. A
 [world change](#stale-requests-and-reset) can invalidate it.
+
+A thousand live readers can share one field. A thousand different
+A* starts can need a thousand entries. With room for only the last 128,
+repeating the starts in the same order can evict each route before its
+next use. Check the entry and byte limits before raising reader capacity.
 
 Set `maxAStarCacheEntries` or `maxFlowCacheEntries` to zero when
 constructing the limits to disable retention for that algorithm.

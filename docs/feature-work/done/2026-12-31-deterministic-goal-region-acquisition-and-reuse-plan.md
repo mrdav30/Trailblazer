@@ -1,14 +1,14 @@
 # Deterministic Goal-Region Acquisition and Reuse
 
-**D1–D3 complete. D4 under review before D5.** [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078)
-and [#077](benchmark-signal-hardening-backlog.md#trb-benchmark-077) started
-with [disposable trials](done/benchmark-signal-evidence.md#goal-region-experiments)
+**D1–D5 complete.** [#078](../benchmark-signal-hardening-backlog.md#trb-benchmark-078)
+and [#077](../benchmark-signal-hardening-backlog.md#trb-benchmark-077) started
+with [disposable trials](benchmark-signal-evidence.md#goal-region-experiments)
 on `da3cde1c`. Recheck pacing before changing the defaults.
 
 When 64 walkers head for the same patch of ground, let them share the
 work of finding possible destinations. Each still needs a legal start,
 a reachable goal and an independent guide. A radius grants permission to
-finish nearby. [Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+finish nearby. [Formation Placement](../2026-12-24-deterministic-formation-placement-plan.md)
 owns any promise of distinct places.
 
 ## Two lifetimes
@@ -21,14 +21,14 @@ owns any promise of distinct places.
   even if some published guides survive. Keep it out of saves and the
   long-lived guide cache.
 
-Preserve [arrival semantics](../site/guides/Pathing.md), deterministic
+Preserve [arrival semantics](../../site/guides/Pathing.md), deterministic
 ordering, public APIs, exact orders, defaults and early delivery. A clear
 ray to the nearest point can miss a cheaper goal. Keep graph selection.
 
 ## D1 — Validate named regions after publication
 
 **Implemented.** A* and Flow now use the same decision from
-[spatial admission](../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs).
+[spatial admission](../../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs).
 A named Solid region can rely on its candidate pages when transitions
 are off, registrations cannot overlap, the graph has no closed structural
 scope and every enumerated address has a slot. Record the page before
@@ -43,7 +43,7 @@ per-guide storage.
 
 ### D1 replay
 
-Repeat the [gate and publication controls](done/benchmark-signal-evidence.md#goal-region-experiments)
+Repeat the [gate and publication controls](benchmark-signal-evidence.md#goal-region-experiments)
 against `5184875d` with the same CI pins. All 24 trips repeated with the
 same movement hashes, step counts and final positions as the baseline.
 The table shows a distant overlay at radius three, A* / Flow.
@@ -63,12 +63,12 @@ cases retained a guide. Rebaking the gate map invalidated both algorithms.
 With one cache entry, requesting radius one after the distant edit
 evicted the radius-three result. The original lease stayed valid and
 reissuing radius three rebuilt the route.
-The [regressions](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionalPublication.cs)
+The [regressions](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionalPublication.cs)
 also cover a rejected page becoming usable, a blocked route reopening,
 a second Flow origin, one-below capacity, registration during discovery,
 policy changes and reuse of the same admission workspace.
 
-Use the [direct ticket timing method](done/benchmark-signal-evidence.md#delivery-and-frame-cost)
+Use the [direct ticket timing method](benchmark-signal-evidence.md#delivery-and-frame-cost)
 on Windows x64, .NET 10.0.16 Release, four alternating pairs of tiered
 processes pinned to CPU 2. Prime 64 starts, then toggle (6, 5) on the
 distant map before each wave. Exclude publication itself. Measure 160
@@ -98,17 +98,17 @@ provide the baseline for D2.
 
 ## D2 — Share ordered spatial candidates
 
-**Implemented.** For D1's named Solid case the [scheduler](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+**Implemented.** For D1's named Solid case the [scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
 freezes the current submission horizon. Even a later follower in a newer
 A* cohort must be inside that original window. No queue reordering or
 additional graph leases. Each reader resolves its own start and pays the
 original destination cost against its query budget.
 
-The [two buffers](../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionWindow.cs)
+The [two buffers](../../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionWindow.cs)
 match the algorithm, destination and resolution, radius, profile, traversal,
 policy and field options on the same graph generation and world sequence.
 Each holds up to 32 ordered goals, eight pages and eight components.
-The [proof](../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionProof.cs)
+The [proof](../../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionProof.cs)
 captures rejected reads and those already seen by the start independently
 of Flow's search recorder. Charge each copied goal and distinct dependency
 against lookup credits on save and replay. Tight space or credit falls
@@ -117,7 +117,7 @@ invalidate on publication and clear references when idle or reset.
 
 ### Spatial replay
 
-Against `7e5bc200`, use the [64-order controls](done/benchmark-signal-evidence.md#sharing-destination-work)
+Against `7e5bc200`, use the [64-order controls](benchmark-signal-evidence.md#sharing-destination-work)
 at one and 32 candidates per frame. Compare each status and raw cost,
 including short budgets, cancelled leaders, reversed starts, blocked
 cells, exact orders and unnamed destinations. Count physical probes
@@ -136,7 +136,7 @@ released obsolete map references and cut the first buffer from 4,408
 to 3,072 B. The second adds 3,024 B. Treat these as per-world high
 water marks. No request or guide owns a buffer.
 
-The [budget regressions](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionSharing.cs)
+The [budget regressions](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionSharing.cs)
 include a missing end slot and a single slotted hex at the center of
 a dense grid. Sweep lookup slices 1–230 with two candidate credits
 (one start and one goal), both orientations. D1 falsely exhausted the
@@ -162,7 +162,7 @@ held at 10,232 B. Keep these cases in D4's tight-pool comparisons.
 
 ## D3 — Avoid repeated planar admission
 
-**Implemented.** [Planar scheduling](../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+**Implemented.** [Planar scheduling](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
 uses a live route to prove its destination. A compatible follower on
 the same source map resolves its own start and deducts the builder's
 full destination charge. It can take that route or wait. An admitted
@@ -172,7 +172,7 @@ frontier. Include the region center in both reader headroom and the
 minimum steering reservation. With insufficient room, use ordinary
 admission.
 
-Repeat the [planar fan-out](done/benchmark-signal-evidence.md#planar-fan-out)
+Repeat the [planar fan-out](benchmark-signal-evidence.md#planar-fan-out)
 at radius three. Cycle through eight origins for 64 Flow requests.
 The first route arrived on frame one in both modes.
 
@@ -187,8 +187,8 @@ nor last delivery slipped. With grouped A* starts, top-down visits fell
 from 832 to 160 and side-view from 1,024 to 184. Last transfers moved
 from 26 and 32 to six.
 Interleaved distinct A* starts still need separate builds. The
-[top-down](../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.RegionalFlow.cs)
-and [side-view](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.RegionalFlow.cs)
+[top-down](../../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.RegionalFlow.cs)
+and [side-view](../../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.RegionalFlow.cs)
 tests cover capacity, differing source maps and support costs. Switching
 only planar destination reuse on and off also matched 6,960 hex requests
 across both orientations, four radii and tight lookup or candidate
@@ -266,7 +266,7 @@ The first region needs all five visits again.
 
 ### Pacing the copies
 
-Keep the existing controls. In the [direct ticket trial](done/benchmark-signal-evidence.md#delivery-and-frame-cost)
+Keep the existing controls. In the [direct ticket trial](benchmark-signal-evidence.md#delivery-and-frame-cost)
 prime 64 different starts. Allow 32 candidate credits and 8,192 lookups.
 Replace one regional request with an exact one in a separate run.
 The table shows A* / Flow transfer frames on `2361dd60`. Each
@@ -295,7 +295,7 @@ lacked room to copy the whole list in the same frame. A cold scan
 then repeated work. Waiting for an entire fresh slice cost up to 26
 extra frames on the warm all-regional wave at 30 credits.
 
-[Copy goals in order](../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionProof.cs)
+[Copy goals in order](../../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionProof.cs)
 using the reader's existing goal count. Charge each copy in its actual
 frame. The writer had to fit all goals and dependencies in one frame,
 so the dependencies always fit a fresh slice. Record them together and
@@ -306,7 +306,7 @@ planar admission, public APIs or saves.
 
 ### Replay against D3
 
-Use the [same gate](done/benchmark-signal-evidence.md#sharing-destination-work)
+Use the [same gate](benchmark-signal-evidence.md#sharing-destination-work)
 in each algorithm. Sweep lookup limits 16, 24, 28–50, 60, 80, 90,
 100, 128, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 350,
 400, 440, 480, 640, 880, 900, 959–961, 1,024 and 8,192.
@@ -344,12 +344,12 @@ last arrival. Size the reader pools separately from frame pacing.
 At 240 lookups all 16 Navigator trips also matched movement sequences
 and last arrivals with one, four, eight and 128 leases. The distant edit
 at 128 leases raised peak readers from 50 / 51 to 51 / 52. Pool
-limits stayed fixed. Review the higher peak before D5, then recheck
-these limits with avoidance enabled.
+limits stayed fixed. The higher peak was accepted for earlier delivery.
+D5 checks the effect with avoidance enabled.
 
 ### Admission and checkout cost
 
-Use the [shared index](../../src/Trailblazer/Pathing/Search/Admission/NavigationBatchIndex.cs)
+Use the [shared index](../../../src/Trailblazer/Pathing/Search/Admission/NavigationBatchIndex.cs)
 to retain only ordinal and input mapping. After sorting, each input
 knows its rank in the admitted prefix. Pass immutable cache keys and
 cohort queries by reference. Returning an admission flag to avoid a
@@ -423,17 +423,246 @@ line, branch and executable-method coverage in each assembly.
 
 ## D5 — Verify whole crowds and hand off to F1
 
-Repeat the [M6 gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication)
-and planar routes with original, reversed and grouped submissions. Include
-standalone tickets and Navigators, one and many origins, cold and warm
-worlds, live edits, blocked centers, default local forces and zero weights.
-Compare 64 and 128 actors before a 1,000-reader pressure run. Check
-rectangular, sparse and both hex topologies where supported.
+### What the host sees
 
-Track first committed movement separately from transfer and arrival.
-Compare route costs, selected terminals, accepted trajectories, holds,
-late searches, overlap and spacing. Require repeatable same-build replay,
-explain any timing-induced movement differences and agree on measured
-tradeoffs. Rerun exact controls, both profiles, full coverage and guide
-checks. Document any changed behavior and send the results to
-[F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+A radius lets a walker finish on a reachable approach. The scheduler
+can share the search for candidates even when the walkers will select
+different approaches. Nobody owns a reserved spot. Record actors
+starting in range separately so a successful stationary order never
+looks like a slow start.
+
+Compare `5184875d` with `614fe355` using the same five pinned sibling
+revisions on Windows x64, .NET 10 Release. Repeat the
+[M6 gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication)
+at 32 Hz, speed four, body radius ¼, arrival radius three. Allow 32
+endpoint candidates, 8,192 lookups and 96 operations per frame.
+Keep the ordinary 65 tickets and allow 128 live readers per algorithm.
+Use stable IDs and commit all walkers after preparation. No physics.
+Keep arrived actors registered until the trip ends.
+
+Prime all 64 orders through Immediate and release before Scheduled
+submission. Compare no edit, an overlay on the second floor, closing
+(6, 5) with the bypass at (6, 11) open, and suppressing the destination
+cell (10, 5). Reverse submission and stepping together. Check zero and
+default local weights. In these 64-walker runs 16 started in range.
+For the forward group with default weights, frames count from submission.
+
+| Edit | Algorithm | Last walker starts | Last arrival | Distinct final poses | Overlapping pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Distant | A* | 76 → 9 | 125 → 86 | 32 → 35 | 621 → 621 |
+| Distant | Flow | 93 → 7 | 175 → 89 | 35 → 38 | 621 → 619 |
+| Gate | A* | 102 → 51 | 248 → 234 | 36 → 38 | 701 → 715 |
+| Gate | Flow | 83 → 16 | 203 → 204 | 43 → 48 | 716 → 709 |
+| Destination | A* | 76 → 34 | 125 → 130 | 32 → 35 | 621 → 621 |
+| Destination | Flow | 93 → 25 | 175 → 116 | 35 → 32 | 621 → 620 |
+
+Count each unordered pair whose final centers are strictly less than
+½ unit apart. With zero weights all moving poses matched per walker
+after removing waits. With local steering, earlier release changes
+which neighbors are present. The two later finishes above disappeared
+with zero weights. A group ID does not reserve a regional destination.
+
+Across 104 matched trip pairs (7,936 actors per build), 88 crowds
+started their last moving actor sooner and 16 tied. All arrived.
+Final arrivals improved in 85, tied in 16 and slipped in three.
+Use these cases to repeat the comparison.
+
+- Run the 32 warm group combinations above. Repeat distant and closed
+  gates with zero weights at 128 actors. Grow the floor to Z = 0…19,
+  set j = 5i mod 64 on each side and allow 129 leases. Accept crossings at either
+  open exit. With a distant edit the last start fell from 194
+  to 16 for A* and 234 to 13 for Flow. With the gate closed it fell
+  from 249 to 161 and 162 to 29.
+- Add 24 ungrouped trips with default weights at 64 and 128, both
+  orders, both algorithms and each of the three edits. All improved.
+- Run 40 cold group cases at 64. Use a common (2, 5) or the usual
+  starts, exact or radius three, plus alternating regional and exact
+  requests on the usual starts. Repeat both orders and weights. All
+  16 exact controls kept their frame-by-frame positions. The third
+  later finish was forward mixed A* with zero weights. Last start
+  moved 48 → 25, p95 arrival 101 → 95 and last arrival 121 → 135.
+  There were no holds after motion began. The exact walkers chose
+  different offsets. Without a group the same orders kept their moving
+  poses and finished on 115 instead of 121.
+
+Repeat the full current runs including 128-walker default weights and
+a distant overlay submitted for frame six. Compare accepted position
+and arrival hashes, moving steps, waiting frames, holds after movement
+and final pairs. All repeated. No live requests or guide leases remained
+after teardown. In the 128-walker forward group with default weights,
+the frame-six change cost a second scan (233 → 268 visits), zero new
+builds and no waiting after motion began.
+
+### A thousand independent readers
+
+Use a 12 × 129 floor, the same two doors, j = 7i mod 500, 1,008 ticket
+slots, 1 MiB of descriptors, 1,001 leases and a 512 MiB active ceiling
+per pool. Hold all 1,000 results together, follow each to its terminal,
+release and repeat after a distant edit. Check against Immediate. All
+costs and terminals agreed. Each algorithm used one build for a single
+origin and no new builds on reissue. Distinct origins reached 18 places.
+
+| Spatial orders | Cold first / last frame | Cold builds | Last after distant edit |
+| --- | ---: | ---: | ---: |
+| A* forward, 128 reusable entries | 2 / 8,299 | 1,000 | 8,299 |
+| A* forward, 1,000 reusable entries | 2 / 8,299 | 1,000 | 85 |
+| Flow forward, 128 reusable entries | 13 / 4,911 | 52 | 54 |
+| Flow reverse, 128 reusable entries | 118 / 572 | 4 | 54 |
+
+The repeated A* wave rebuilt every evicted entry with 128 slots.
+With 1,000 entries it rebuilt none. Both held 8,085,296 leased bytes.
+Flow in forward order improved from 30,162 frames before D1 but
+still evaluated 23,607 candidates. That is consistent with 35 destination
+candidates and repeated start checks after coverage misses. Isolate
+those checks in [#084](../benchmark-signal-hardening-backlog.md#trb-benchmark-084). Reversing
+the order reduced visits to 1,087 and delayed the first delivery.
+
+### Whole-frame cost
+
+Use the 64-walker forward group, default forces, 128 reusable entries
+and the same five source pins. Warm the routes through Immediate,
+release, then submit Scheduled orders. On logical processor two,
+alternate four pairs of fresh .NET 10 processes. Time from context
+`Simulate` through `LateSimulate` including all prepares and commits.
+Exclude map setup, priming, submission, result inspection and teardown.
+Use the median of process medians. Check each order's first committed
+motion separately from acquisition.
+
+In an initial seven-trip sequence, discarding two warmups left
+exact A* and Flow at 295 → 335 and 363 → 413 million cycles.
+Poses matched. Three exact-only pairs with tiering disabled instead
+gave 233 → 228 and 272 → 269 million. Keep the short-run result
+separate from sustained performance.
+
+With tiering enabled, discard 12 trips and measure five per process.
+These pairs compare the pre-D1 build to D4 on the spatial path.
+Cycles are in millions. Frame p99 is the 99th percentile within a trip.
+Bytes count allocations during the complete set of frames.
+
+| Order | Trip cycles | Frame p99 | Peak frame | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Distant A* | 108.46 → 81.11 | 1.60 → 1.71 | 1.72 → 1.71 | 120,272 → 45,496 |
+| Distant Flow | 128.82 → 101.84 | 2.03 → 2.11 | 2.17 → 2.11 | 71,576 → 55,856 |
+| Gate A* | 195.84 → 210.33 | 1.42 → 1.69 | 1.52 → 1.78 | 150,896 → 156,208 |
+| Gate Flow | 228.12 → 228.99 | 1.84 → 1.95 | 2.00 → 2.11 | 61,904 → 64,936 |
+| Exact A*, no edit | 207.46 → 207.75 | 3.65 → 3.72 | 4.07 → 4.10 | 39,512 → 39,512 |
+| Exact Flow, no edit | 244.02 → 243.55 | 4.58 → 4.60 | 5.57 → 5.51 | 47,584 → 46,024 |
+
+The gate puts more walkers in motion together. A* starts the last
+walker 51 frames sooner but uses 7.4% more trip cycles. Keep this
+case in [#081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081)
+alongside the distant edit. A shorter trip can still have busier frames.
+
+### Sparse maps and publication
+
+Use a 19 × 19 sparse patch with 64 distinct starts on the square index
+ring eight cells from the center. Compare fully slotted and missing
+(+1, 0) cases with 240 lookups and 32 candidate credits. Use radius
+two on rectangular grids and four with pointy or flat hexes (metrics
+two by two). For each algorithm run forward and reverse twice. Follow
+A* steps and Flow samples to their terminal and check raw costs against
+fresh Immediate worlds with cache entries disabled.
+
+All 12,288 answers matched the 3,072 references. Replays reproduced
+delivery frames. A remote edit preserved the held guide only with full
+coverage. Suppress the 15 cells at offsets X = −2…0, Z = −2…2, then
+restore them. Both changes invalidated the held guide and restoration
+recovered the original endpoints. Reversing the fully slotted blocked
+Flow wave moved last transfer from 56 to 153 on rectangles and 90 to
+167 on both hex layouts. Keep these order controls in
+[#081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081).
+
+### Planar trips and live edits
+
+Repeat the [16 Hz line](benchmark-signal-evidence.md#planar-fan-out)
+with one start or eight cycling, reversed or grouped starts, both
+algorithms and both dimensions. Try exact and radius-three orders
+with X = 18 present or missing. Schedule 64, 128 and 1,000 direct
+tickets, sizing tickets and readers for the wave. All 240 waves
+repeated with identical costs, outcomes and transfer history. Compared
+with the baseline, 96 last transfers improved and 144 tied.
+
+At 64 and 128, replay 240 journeys, including 36 standalone steering
+controls. Accept up to ½ unit per step without collision response.
+Last arrival improved in 116 and tied in 124 with no post-start
+holds. With group 7, eight origins and standard weights, top-down
+exact orders finished at four positions. Radius three finished at
+one, even with the center open. Overlapping pairs rose from 931 to
+2,016 at 64 and from 3,651 to 8,128 at 128.
+
+| Flow to missing X = 18 | Last movement start | Last arrival |
+| --- | ---: | ---: |
+| Top-down 64 | 118 → 10 | 133 → 33 |
+| Side-view 64 | 145 → 10 | 160 → 33 |
+| Top-down 128 | 233 → 33 | 262 → 62 |
+| Side-view 128 | 286 → 34 | 315 → 63 |
+| Top-down 1,000 | 1,793 → 949 | 1,810 → 976 |
+| Side-view 1,000 | 2,223 → 1,106 | 2,246 → 1,135 |
+
+In the 1,000-walker Navigator runs keep default limits, cycle eight
+origins and dispose each actor on its arrival frame. Trying to spawn
+all 1,000 at one cell exceeded GridForge's 255-occupant limit. Retiring
+arrivals tests throughput only. All reached X = 15. First movement
+stayed on frame two. A* last arrivals held at 434 and 527.
+
+**Interrupt the trip.** Suppress X = 18 on frame four. Six walkers
+had moved instead of one. At 64, last arrival improved from 154 to
+124 top-down and 182 to 145 side-view, but stationary actor-frames
+after starting rose from 112 to 540 and 138 to 664. Each mode also
+had four half-step reversals. A single walker reproduced the turn
+back on the original build. See [#198](../issue-tracker.md#trb-issue-198---planar-reversal-after-a-live-edit).
+
+[BindPlanarAdmission](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+now lets a fresh builder prove the region on the current graph.
+A follower can use that proof only on the same graph and with the
+same source map. A deferred start remembers the graph that admitted
+it until parking or release. A changed graph forces a new start check.
+Exact Flow still discards an interrupted frontier.
+
+At 64 walkers this cut top-down and side-view visits from 2,946 / 3,606
+to 311 / 341, stationary actor-frames to 48 / 52 and last arrival
+to 42 / 43. At 128 last arrivals fell from 133 / 154 to 56 / 59.
+Across 28 edit times and modes at 64, 16 trips finished earlier and
+12 tied. The reversals remained. All 240 ordinary planar ticket waves,
+240 journeys and four 1,000-walker controls matched D4. Repeated runs
+agreed. See [#083](../benchmark-signal-hardening-backlog.md#trb-benchmark-083).
+
+Measure 64 walkers with eight starts and the edit on frame four.
+Alternate four pairs of fresh .NET 10 processes with tiering disabled,
+discard four trips and take the median of five per process. Count the
+frame loop including commands, publication and host checks. Compare
+`614fe355` with D5. The machine was busy. Each interrupted trip ran
+faster in all four pairs, but use the times only as a rough indication.
+
+| Mode | Trip time (ms) | Bytes with edit | Bytes without edit |
+| --- | ---: | ---: | ---: |
+| Top-down | 28.9 → 20.3 | 638,112 → 547,232 | 472,008 unchanged |
+| Side-view | 24.4 → 10.0 | 678,624 → 574,904 | 490,952 unchanged |
+
+Without the edit all trips still finished on frame 33. Timing varied
+in both directions. Eight spatial controls covering both algorithms,
+exact and regional goals, distant edits and gate closure matched D4
+in movement, delivery, work counts and allocations.
+
+The [top-down test](../../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.RegionalFlow.cs)
+removes a deferred start from an explicitly authored line. Using
+`SetDefaultCell` instead loses untouched starts even on a fresh Immediate
+request before D1. See [#199](../issue-tracker.md#trb-issue-199---a-default-map-loses-untouched-cells-after-an-overlay).
+
+### Handoff
+
+The [map-removal regression](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionalPublication.cs)
+removes the earlier map after a successful request and before transfer.
+Both A* and Flow still lead to the same reachable point. Release passed
+5,788 core and 348 adapter tests. ReleaseLean passed 5,541 and 324.
+Raw line, branch and executable-method coverage reached 100% for both
+assemblies in both profiles. No public API or save schema changes.
+The unpublished scans and per-reader progress stay transient. Keep
+simulation peers on the same build because the frame of delivery can
+change subsequent movement.
+
+Use the [F1 controls](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+before choosing a placement policy. Keep the D4 reader tradeoff.
+Review the three later spatial finishes and planar interruption results
+separately. The replay measures guidance with host-accepted motion.
+It makes no collision or spacing guarantee.

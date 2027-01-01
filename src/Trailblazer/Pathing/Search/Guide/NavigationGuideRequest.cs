@@ -65,12 +65,13 @@ public class NavigationGuideRequest : IDisposable
     internal NavigationGuideRequestPhase Phase { get; set; }
     internal NavigationGuideLease? Guide { get; set; }
     internal NavigationFlowFieldLease? FlowField { get; set; }
-    // Discovery uses the sequence only until selection. A parked ticket
-    // resumes alone, so the same storage can then describe its reservation.
+    // Discovery ends at cohort selection. Planar followers can then remember
+    // which graph admitted their start. Parking replaces that stamp with the
+    // reservation, which is consumed before the ticket resumes alone.
     private long _queueValue;
     internal long SubmissionSequence { get => _queueValue; set => _queueValue = value; }
     internal long BlockedReservation { get => _queueValue; set => _queueValue = value; }
-    internal bool PlanarStartAdmitted { get; set; }
+    internal long PlanarStartVersion { get => _queueValue; set => _queueValue = value; }
     internal bool InCohort { get; set; }
     internal NavigationGuideRequestFlavor Flavor { get; set; }
     internal bool DirectChecked { get; set; }

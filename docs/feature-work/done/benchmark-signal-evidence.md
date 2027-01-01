@@ -68,7 +68,7 @@ exclusive ownership or physical separation.
 On `da3cde1c` and its CI pins, rerun [mixed](#warm-goal-regions) on
 Windows x64, .NET 10.0.16 Release, `UseLocalLsfStack=true`. These
 are disposable probes in the benchmark assembly. The [implementation
-plan](../2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md)
+plan](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md)
 separates guide validity from discovery.
 
 Use 128 cache entries and 128 lease slots per algorithm. The 12 × 12

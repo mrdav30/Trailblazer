@@ -135,6 +135,55 @@ public sealed partial class NavigationTopDownTests
         follower.Status.Should().Be(NavigationGuideStatus.InvalidStart);
     }
 
+    [Fact]
+    public void ScheduledRegionalFlow_AFreshBuilderSharesOnlyAfterRecheckingDeferredStarts()
+    {
+        var settings = PlanarSchedulingTestSettings.Create(new NavigationSchedulingSettings(operationStepLimit: 1));
+        using var context = TrailblazerWorldContext.CreateOwned(settings: settings);
+        context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, context.FrameCount + 1))
+            .Should().BeTrue();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 0));
+        context.World.TryAddGrid(grid, out _).Should().BeTrue();
+        var map = TopDown("plane", grid);
+        for (int x = 0; x <= 4; x++)
+            map.AddCell(ScheduledCell(x).Index, Open);
+        Publish(context, map.Build(), 2);
+        var budget = RouteBudget();
+        using var original = QueueFlow(context, 3, budget, Fixed64.One);
+        using var builder = QueueFlow(context, 2, budget, Fixed64.One);
+        using var removed = QueueFlow(context, 0, budget, Fixed64.One);
+        using var different = QueueFlow(context, 1, budget, Fixed64.One);
+        using var duplicate = QueueFlow(context, 2, budget, Fixed64.One);
+
+        // All four followers have valid starts but cannot take the first route.
+        CompleteScheduled(context, original);
+        for (int i = 0; i < 256 && duplicate.Phase != NavigationGuideRequestPhase.Publication; i++)
+            SimulateScheduled(context);
+        duplicate.Phase.Should().Be(NavigationGuideRequestPhase.Publication);
+        SimulateScheduled(context);
+        RouteOverlay(context, NavigationCellOverlayOperation.Suppress(ScheduledCell(0).Index), 3);
+        CompleteScheduled(context, builder);
+
+        int visits = 0;
+        for (int i = 0; i < 256 && duplicate.Status == NavigationGuideStatus.Pending; i++)
+        {
+            SimulateScheduled(context);
+            visits += context.Guides.Scheduler.LastFrameCountedWork.EndpointCandidateRemaining;
+        }
+        removed.Status.Should().Be(NavigationGuideStatus.InvalidStart);
+        different.Status.Should().Be(NavigationGuideStatus.Pending);
+        duplicate.TryTakeTopDownGuide(out var guide).Should().BeTrue();
+        using (guide)
+            guide.TotalCost.Should().Be(Fixed64.One);
+
+        // Each start is checked again. The new builder has already proved both goals.
+        visits.Should().Be(3);
+        CompleteScheduled(context, different);
+        different.TryTakeTopDownGuide(out var other).Should().BeTrue();
+        using (other)
+            other.TotalCost.Should().Be(Fixed64.Two);
+    }
+
     private static TrailblazerWorldContext RegionalContext(long singlePayloadBytes)
     {
         var context = TrailblazerWorldContext.CreateOwned(settings:

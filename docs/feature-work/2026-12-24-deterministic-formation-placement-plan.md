@@ -54,13 +54,21 @@ Start from the [G6 crowd controls](done/2026-12-22-movement-groups-and-local-ste
 Run the same orders through standalone modules and both Navigators. Keep
 the same starting poses, stable actor IDs, fixed step and obstacle layout.
 
-First repeat the [warm goal-region replay](done/benchmark-signal-evidence.md#warm-goal-regions)
-after [goal-region acquisition and reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1).
-Compare no edit, an unrelated publication and closure of the actual gate.
-Separate guide delivery, first committed movement and time spent finding
-a place on arrival. Count actors already in range separately. Check peak
-simultaneous readers and frame cost when many actors start together.
-Distinct final positions alone cannot prove physical separation.
+Start with the [D5 controls](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#what-the-host-sees).
+Keep placement disabled for this replay. At 32 Hz, 16 of 64 spatial
+walkers started in range. After a distant edit, the other 48 started by
+frame nine for A* and seven for Flow. Grouped Flow gave 38 distinct
+final poses but 619 overlapping pairs with default weights and no
+physics. On the planar line, 64 grouped top-down walkers had four
+destinations with an exact order. Radius three let all 64 stop at X = 15
+even when the center at X = 18 was open.
+
+Separate first movement from arrival and the time spent finding a place.
+Count already satisfied orders, bodies still registered after arrival,
+distinct accepted positions and pairs strictly closer than the sum of
+their radii. Repeat the no-edit, distant edit, blocked center and closed
+gate cases. Keep omitted collision handling separate from physical
+support and the host's decision to retire or retain arrived actors.
 
 1. Give ten actors one stationary goal. Retain the first arrival. Compare
    exact travel, positive radii of one and three cell widths and existing

@@ -135,8 +135,10 @@ public sealed partial class NavigationTopDownTests
         follower.Status.Should().Be(NavigationGuideStatus.InvalidStart);
     }
 
-    [Fact]
-    public void ScheduledRegionalFlow_AFreshBuilderSharesOnlyAfterRecheckingDeferredStarts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ScheduledRegionalFlow_AFreshBuilderSharesOnlyAfterRecheckingDeferredStarts(bool useDefault)
     {
         var settings = PlanarSchedulingTestSettings.Create(new NavigationSchedulingSettings(operationStepLimit: 1));
         using var context = TrailblazerWorldContext.CreateOwned(settings: settings);
@@ -145,8 +147,11 @@ public sealed partial class NavigationTopDownTests
         var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 0));
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         var map = TopDown("plane", grid);
-        for (int x = 0; x <= 4; x++)
-            map.AddCell(ScheduledCell(x).Index, Open);
+        if (useDefault)
+            map.SetDefaultCell(Open);
+        else
+            for (int x = 0; x <= 4; x++)
+                map.AddCell(ScheduledCell(x).Index, Open);
         Publish(context, map.Build(), 2);
         var budget = RouteBudget();
         using var original = QueueFlow(context, 3, budget, Fixed64.One);

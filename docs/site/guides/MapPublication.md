@@ -69,12 +69,18 @@ For a replacement of the same map ID:
 - the GridForge binding must remain compatible;
 - the planar mode, layer, and embedding must remain identical when applicable;
 - the bake version must advance;
-- `PreserveAndRevalidate` preserves the exact overlay/dynamic-address set and
-  validates the complete recomposed candidate;
+- `PreserveAndRevalidate` keeps overlay decisions and reserved addresses.
+  If any are incompatible, the entire replacement fails and the live map
+  stays in place;
 - `Clear` atomically removes overlay state.
 
-Preservation never prunes invalid entries. If the preserved set is incompatible
-with the replacement bake, the complete operation rejects transactionally.
+An override can acquire a reservation when its explicit baked cell disappears.
+Suppressing a cell supplied by the map default also reserves its address.
+Suppose you later revert that suppression. The cell is visible
+again, but its slot is still reserved. A replacement that removes that address
+from the grid or gives it an explicit baked cell will be rejected. Choose
+`Clear` if you intend to discard the overlay and its reservations together.
+Cells discovered only through the old default have no such reservation.
 
 ## Overlay Transaction
 
@@ -128,8 +134,10 @@ Cell precedence is overlay, explicit bake, map default, then no cell. Set
 carries one complete payload. Suppress hides every lower layer. Revert removes
 the overlay decision and reveals the bake/default.
 
-Changing a map default requires a map replacement. A default is deliberately not
-an overlay-wide mutable flag because it is immutable authoring truth.
+A cell overlay changes only the addressed cells. Suppressing one square on a
+default-filled floor leaves the rest of the floor in place. A route through
+that square may still become stale. To change the default itself, replace
+the map.
 
 Closing a doorway can take several frames even when the overlay changes
 one cell. The graph must check whether the rooms still connect through

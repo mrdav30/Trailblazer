@@ -40,8 +40,14 @@ public sealed class NavigationPlanarPublicationTests
             .Should().Be(NavigationOperationStatus.Rejected);
         Diagnostics(context).Cells.Single(cell => cell.Index.Equals(valid)).HasCell.Should().BeTrue();
 
+        using var before = context.Pathing.TryAcquireNavigationGraph();
+        var initial = TestRequire.NotNull(before).Graph.GetInstance(0);
         Overlay(context, 3, NavigationCellOverlayOperation.Suppress(valid))
             .Should().Be(NavigationOperationStatus.Applied);
+        var edited = context.Pathing.NavigationGraphStore.Current.GetInstance(0);
+        edited.DynamicSlotGeneration.Should().Be(initial.DynamicSlotGeneration);
+        edited.PhysicalVersion.Should().Be(initial.PhysicalVersion);
+        Diagnostics(context).Cells.Count(cell => cell.HasCell).Should().Be(5);
         Commit(context, map, 4).Should().Be(NavigationOperationStatus.Applied);
         Diagnostics(context).Cells.Single(cell => cell.Index.Equals(valid)).HasCell.Should().BeFalse();
 
@@ -49,6 +55,100 @@ public sealed class NavigationPlanarPublicationTests
         var visible = new NavigationCellAddress("planar", new VoxelIndex(2, 1, 0));
         TestRequire.NotNull(lease).Graph.TryGetStructuralMediumStateRef(
             visible, TraversalMedium.Solid, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatingADefaultBakeDoesNotKeepConsumingSlotNumbers(bool reserve)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 0));
+        context.World.TryAddGrid(grid, out _).Should().BeTrue();
+        var map = Planar(grid).SetDefaultCell(Open).Build();
+        Commit(context, map, 1).Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        if (reserve)
+            Overlay(context, 2, NavigationCellOverlayOperation.Suppress(new VoxelIndex(2, 1, 0)))
+                .Should().Be(NavigationOperationStatus.Applied);
+
+        Commit(context, map, 3).Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        var first = Diagnostics(context).Cells;
+        first.Should().HaveCount(5);
+        Commit(context, map, 4).Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        Diagnostics(context).Cells.Select(cell => (cell.Index, cell.Slot, cell.HasCell))
+            .Should().Equal(first.Select(cell => (cell.Index, cell.Slot, cell.HasCell)));
+    }
+
+    [Theory]
+    [InlineData(OverlayReplacementPolicy.Clear)]
+    [InlineData(OverlayReplacementPolicy.PreserveAndRevalidate)]
+    public void DefaultReplacement_OnlyAnOverlayCanReserveASlotAcrossBakes(OverlayReplacementPolicy policy)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 0));
+        context.World.TryAddGrid(grid, out _).Should().BeTrue();
+        Commit(context, Planar(grid).SetDefaultCell(Open).Build(), 1)
+            .Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        var reserved = new VoxelIndex(3, 1, 0);
+        int slot = Diagnostics(context).Cells.Single(cell => cell.Index == reserved).Slot;
+        Overlay(context, 2, NavigationCellOverlayOperation.Suppress(reserved))
+            .Should().Be(NavigationOperationStatus.Applied);
+        Overlay(context, 3, NavigationCellOverlayOperation.RevertToBake(reserved))
+            .Should().Be(NavigationOperationStatus.Applied);
+
+        // A discovered cell may become explicit. A reverted overlay still owns its address.
+        var baked = new VoxelIndex(1, 1, 0);
+        var replacement = Planar(grid).AddCell(baked, Open).Build();
+        Commit(context, replacement, 4, policy).Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        var current = Diagnostics(context);
+        current.Cells.Single(cell => cell.Index == baked).HasCell.Should().BeTrue();
+        if (policy == OverlayReplacementPolicy.Clear)
+            current.DynamicSlotCount.Should().Be(0);
+        else
+        {
+            current.DynamicSlotCount.Should().Be(1);
+            var inactive = current.Cells.Single(cell => cell.Index == reserved);
+            inactive.Slot.Should().Be(slot);
+            inactive.HasCell.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void ClearAndPreserveInOneFrame_OnlyKeepReservationsMadeAfterTheClear()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 0));
+        context.World.TryAddGrid(grid, out _).Should().BeTrue();
+        Commit(context, Planar(grid).SetDefaultCell(Open).Build(), 1)
+            .Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        Overlay(context, 2, NavigationCellOverlayOperation.Suppress(new VoxelIndex(4, 1, 0)))
+            .Should().Be(NavigationOperationStatus.Applied);
+
+        var replacement = Planar(grid).AddCell(new VoxelIndex(1, 1, 0), Open).Build();
+        long frame = context.FrameCount + 1;
+        context.Pathing.Admit(new NavigationMapCommitOperation(new PreparedNavigationMap(replacement, 3),
+            OverlayReplacementPolicy.Clear, 3, frame)).Should().BeTrue();
+        var reserved = new VoxelIndex(3, 1, 0);
+        Queue(NavigationCellOverlayOperation.Set(reserved, Open), 4);
+        Queue(NavigationCellOverlayOperation.RevertToBake(reserved), 5);
+        Commit(context, replacement, 6).Should().Be(NavigationOperationStatus.Applied);
+        SimulateUntil(context, () => Diagnostics(context).IsMaterialized);
+        var current = Diagnostics(context);
+        current.DynamicSlotCount.Should().Be(1);
+        current.Cells.Single(cell => cell.Index == reserved).HasCell.Should().BeFalse();
+
+        void Queue(NavigationCellOverlayOperation change, long sequence)
+        {
+            var transaction = new NavigationOverlayTransaction([new NavigationMapOverlayDelta("planar", [change])]);
+            context.Pathing.Admit(new NavigationOverlayCommitOperation(
+                new PreparedNavigationOverlay(transaction), sequence, frame)).Should().BeTrue();
+        }
     }
 
     [Fact]
@@ -590,10 +690,11 @@ public sealed class NavigationPlanarPublicationTests
     private static NavigationGraphMapDiagnostic Diagnostics(TrailblazerWorldContext context) =>
         context.Pathing.GetNavigationGraphDiagnostics().Maps.Single();
 
-    private static NavigationOperationStatus Commit(TrailblazerWorldContext context, NavigationMap map, long sequence)
+    private static NavigationOperationStatus Commit(TrailblazerWorldContext context, NavigationMap map, long sequence,
+        OverlayReplacementPolicy policy = OverlayReplacementPolicy.PreserveAndRevalidate)
     {
         var operation = new NavigationMapCommitOperation(
-            new PreparedNavigationMap(map, sequence), OverlayReplacementPolicy.PreserveAndRevalidate,
+            new PreparedNavigationMap(map, sequence), policy,
             sequence, context.FrameCount + 1);
         context.Pathing.Admit(operation).Should().BeTrue();
         SimulateUntil(context, () => operation.Receipt.Status != NavigationOperationStatus.Pending);

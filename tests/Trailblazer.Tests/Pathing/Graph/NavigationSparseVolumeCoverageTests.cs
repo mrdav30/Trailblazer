@@ -99,6 +99,48 @@ public sealed class NavigationSparseVolumeCoverageTests
     }
 
     [Fact]
+    public void DefaultOverlayPreservesTheUneditedPartOfASparseCorridor()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 0, 0),
+            layout: new GridLayout(GridStorageKind.Sparse));
+        VoxelIndex[] cells = [default, new(1, 0, 0), new(2, 0, 0), new(3, 0, 0), new(4, 0, 0)];
+        context.World.TryAddGrid(configuration, cells, out _).Should().BeTrue();
+        PublishDefault(context, configuration, TraversalMedia.Gas, TraversalCapability.Fly);
+        WaitForDefaultSlots(context, cells.Length);
+        var start = Vector3d.Zero - Vector3d.Up * Fixed64.Quarter;
+        var end = start + Vector3d.Right * (Fixed64)4;
+        var full = Query(start, end, TraversalMedium.Gas, TraversalCapability.Fly, PathAlgorithm.AStar);
+        context.Guides.RequestGuide(full, out var initial).Should().Be(NavigationGuideStatus.Success);
+        using var original = initial!.Value;
+
+        Apply(NavigationCellOverlayOperation.Suppress(cells[1]), 3);
+        original.Status.Should().Be(NavigationGuideStatus.Stale);
+        var suffix = Query(start + Vector3d.Right * Fixed64.Two, end, TraversalMedium.Gas,
+            TraversalCapability.Fly, PathAlgorithm.FlowField);
+        context.Guides.RequestFlowField(suffix, out var remaining).Should().Be(NavigationGuideStatus.Success);
+        using var field = remaining!.Value;
+        field.OriginIntegrationCost.Should().Be(Fixed64.Two);
+        context.Guides.RequestGuide(full, out var blocked).Should().Be(NavigationGuideStatus.NoPath);
+        blocked.Should().BeNull();
+
+        Apply(NavigationCellOverlayOperation.RevertToBake(cells[1]), 4);
+        context.Guides.RequestGuide(full, out var restored).Should().Be(NavigationGuideStatus.Success);
+        using var reopened = restored!.Value;
+        reopened.TotalCost.Should().Be((Fixed64)4);
+        original.Status.Should().Be(NavigationGuideStatus.Stale);
+
+        void Apply(NavigationCellOverlayOperation change, long sequence)
+        {
+            var delta = new NavigationMapOverlayDelta(Map, cells: [change]);
+            var operation = new NavigationOverlayCommitOperation(new PreparedNavigationOverlay(
+                new NavigationOverlayTransaction([delta])), sequence, context.FrameCount + 1);
+            context.Pathing.Admit(operation).Should().BeTrue();
+            GuidedPathTestScene.AdvanceUntilApplied(context, operation.Receipt);
+        }
+    }
+
+    [Fact]
     public void AddingAnUnslottedCellInvalidatesTheCoverageStampWithoutChangingTheCellPage()
     {
         using var context = TrailblazerWorldContext.CreateOwned();

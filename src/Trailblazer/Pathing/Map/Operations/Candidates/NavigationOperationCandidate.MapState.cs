@@ -26,7 +26,9 @@ internal sealed partial class NavigationOperationCandidate
             BakeVersion = bakeVersion;
             PreparedMapRetainedBytes = preparedMapRetainedBytes;
             Overlay = overlay;
-            DynamicSlotGeneration = dynamicSlotGeneration;
+            // The candidate's generation is a bake version. Physical discoveries
+            // advance a separate generation on the published map instance.
+            ReservationStartBake = dynamicSlotGeneration;
             DynamicAddresses = dynamicAddresses ?? PersistentVoxelIndexMap<byte>.Empty;
             BakedCellLookup = bakedCellLookup ?? NavigationBakedCellLookup.Create(map);
         }
@@ -39,10 +41,34 @@ internal sealed partial class NavigationOperationCandidate
 
         internal NavigationMapOverlayState Overlay { get; }
 
-        internal long DynamicSlotGeneration { get; }
+        // A clear or a new installation starts a new history. Bake versions
+        // increase even across removal and multiple commits in one frame.
+        internal long ReservationStartBake { get; }
 
-        internal PersistentVoxelIndexMap<byte> DynamicAddresses { get; }
+        internal PersistentVoxelIndexMap<byte> DynamicAddresses { get; private set; }
 
         internal NavigationBakedCellLookup BakedCellLookup { get; }
+
+        internal static bool RequiresSlot(NavigationCellOverlayOperationKind kind, bool hasDefaultCell) =>
+            kind == NavigationCellOverlayOperationKind.Set
+            || hasDefaultCell && kind == NavigationCellOverlayOperationKind.Suppress;
+
+        // Only the private replacement under validation may acquire new reservations.
+        // An active override can lose its baked cell or start masking a new default.
+        internal void ReserveDuringPreparation(NavigationCellOverlayOperation change,
+            NavigationOperationCandidate working) =>
+            DynamicAddresses = ReserveAddress(change, DynamicAddresses, working);
+
+        internal PersistentVoxelIndexMap<byte> ReserveAddress(NavigationCellOverlayOperation change,
+            PersistentVoxelIndexMap<byte> addresses, NavigationOperationCandidate working)
+        {
+            if (!RequiresSlot(change.Kind, Map.DefaultCell.HasValue)
+                || BakedCellLookup.Find(change.Index) >= 0
+                || addresses.TryGetValue(change.Index, out _))
+                return addresses;
+            var updated = addresses.Set(change.Index, 0, out int copiedNodes);
+            working.RecordPersistentCopies(copiedNodes);
+            return updated;
+        }
     }
 }

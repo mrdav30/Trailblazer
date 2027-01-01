@@ -270,23 +270,14 @@ internal sealed partial class NavigationOperationCandidate
                     return;
                 }
             }
-            NavigationMapOverlayState overlay = !replacing
-                || _replacementPolicy == OverlayReplacementPolicy.Clear
-                    ? NavigationMapOverlayState.Empty
-                    : _current!.Overlay;
-            PersistentVoxelIndexMap<byte> dynamicAddresses = replacing
-                && _replacementPolicy == OverlayReplacementPolicy.PreserveAndRevalidate
-                    ? _current!.DynamicAddresses
-                    : PersistentVoxelIndexMap<byte>.Empty;
+            bool preserve = replacing && _replacementPolicy == OverlayReplacementPolicy.PreserveAndRevalidate;
             _next = new MapState(
                 map,
                 _prepared.BakeVersion,
                 _prepared.RetainedBytes,
-                overlay,
-                replacing && _replacementPolicy == OverlayReplacementPolicy.PreserveAndRevalidate
-                    ? _current!.DynamicSlotGeneration
-                    : replacing ? checked(_current!.DynamicSlotGeneration + 1) : 0,
-                dynamicAddresses,
+                preserve ? _current!.Overlay : NavigationMapOverlayState.Empty,
+                preserve ? _current!.ReservationStartBake : _prepared.BakeVersion,
+                preserve ? _current!.DynamicAddresses : PersistentVoxelIndexMap<byte>.Empty,
                 _prepared.BakedCellLookup);
             _changedStates[0] = _next;
             _stage = Stage.Cells;
@@ -321,13 +312,14 @@ internal sealed partial class NavigationOperationCandidate
             {
                 if (!meter.TryConsumeOverlaySlots(1))
                     return false;
-                if (!_next.Map.ContainsGridIndex(
-                        _next.Overlay.GetCellAt(_overlayCellIndex++).Index))
+                var change = _next.Overlay.GetCellAt(_overlayCellIndex++);
+                if (!_next.Map.ContainsGridIndex(change.Index))
                 {
                     _rejection = NavigationOperationRejection.ValidationFailed;
                     _stage = Stage.Complete;
                     return true;
                 }
+                _next.ReserveDuringPreparation(change, _working);
             }
             _stage = Stage.Dynamic;
             return true;
@@ -339,7 +331,9 @@ internal sealed partial class NavigationOperationCandidate
             {
                 if (!meter.TryConsumeOverlaySlots(1))
                     return false;
-                if (_next.Map.ContainsCell(_next.DynamicAddresses.GetKeyAt(_dynamicIndex++)))
+                // A reverted address still owns a slot but no longer has a row in the overlay.
+                var index = _next.DynamicAddresses.GetKeyAt(_dynamicIndex++);
+                if (!_next.Map.ContainsGridIndex(index) || _next.BakedCellLookup.Find(index) >= 0)
                 {
                     _rejection = NavigationOperationRejection.ValidationFailed;
                     _stage = Stage.Complete;

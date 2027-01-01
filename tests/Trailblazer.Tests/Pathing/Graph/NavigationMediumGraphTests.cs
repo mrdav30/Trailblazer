@@ -111,6 +111,35 @@ public sealed class NavigationMediumGraphTests
     }
 
     [Fact]
+    public void SparseDefault_AuthoredCellNeedsAPhysicallyPresentVoxel()
+    {
+        var configuration = RectangularConfiguration(GridStorageKind.Sparse);
+        using var world = new GridWorld();
+        world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out _).Should().BeTrue();
+        var hole = new NavigationCellAddress("map", new VoxelIndex(1, 0, 0));
+        var neighbor = new NavigationCellAddress("map", default);
+        var map = new NavigationMapBuilder("map", configuration)
+            .SetDefaultCell(GasCell)
+            .AddCell(neighbor.Index, GasCell)
+            .AddCell(hole.Index, GasCell)
+            .Build();
+        var prepared = new PreparedNavigationMap(map, bakeVersion: 1);
+        var state = new NavigationOperationCandidate.MapState(
+            map, prepared.BakeVersion, prepared.RetainedBytes, NavigationMapOverlayState.Empty,
+            dynamicSlotGeneration: 1);
+        var pending = NavigationMapInstanceTestFactory.ComposeDetached(state, null, 1);
+        var before = new NavigationWorldGraph(1, new[] { pending });
+        before.TryGetStructuralMediumStateRef(neighbor, TraversalMedium.Gas, out _).Should().BeTrue();
+        before.TryGetMediumStateRef(neighbor, TraversalMedium.Gas, out _).Should().BeFalse();
+
+        // Capturing the shared physical page makes only the present voxel usable.
+        var graph = new NavigationWorldGraph(2, new[] { Compose(world, map) });
+        graph.TryGetMediumStateRef(neighbor, TraversalMedium.Gas, out _).Should().BeTrue();
+        graph.TryGetStructuralMediumStateRef(hole, TraversalMedium.Gas, out _).Should().BeTrue();
+        graph.TryGetMediumStateRef(hole, TraversalMedium.Gas, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void SparseDefaultDiscovery_ShouldAtomicallyTrackLaterPhysicalInsertionAndRemoval()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();

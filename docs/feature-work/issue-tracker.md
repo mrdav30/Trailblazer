@@ -22,23 +22,6 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-199 - A default map loses untouched cells after an overlay
-
-**P1, confirmed.** On `5184875d` and the D5 build (Release, .NET 10),
-publish a top-down grid (0,0,0)…(4,1,0), layer 1 at Y = ½, with
-`SetDefaultCell(Open)`. Wait six frames and check X = 0…4. Suppress
-only (0,1,0). Immediate Flow from X = 2 to 4 with body radius ¼ and
-arrival radius one now returns `InvalidStart`. X = 1…4 stay absent
-for 100 frames despite a materialized map. Explicit `AddCell` entries
-survive. Scheduled requests show the same failure.
-
-[Materialization](../../src/Trailblazer/Pathing/Graph/Cells/NavigationMapInstance.cs)
-sets the slot generation to 1. The [overlay](../../src/Trailblazer/Pathing/Map/Operations/Candidates/NavigationOverlayFoldWork.cs)
-carries 0. [Publication](../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.StructuralPreparationWork.cs)
-then rebuilds five slots as one. Reconcile the generations and check
-untouched slots, route validity and restoration for both planar modes
-and spatial defaults. Preserve the edit and stale old leases as needed.
-
 ### TRB-Issue-198 - Planar reversal after a live edit
 
 **P2, investigating.** A top-down or side-view walker can turn back
@@ -54,6 +37,29 @@ the accepted pose in both modes. Preserve support, action order and
 the fallback to a legal anchor when that proof fails.
 
 ## Resolved Issues
+
+### TRB-Issue-199 - A default map loses untouched cells after an overlay
+
+**Fixed 2027-01-01 (P1).** On `5184875d` and `72dd87b2` (Release,
+.NET 10), publish (0,0,0)…(4,1,0) with `SetDefaultCell(Open)`,
+top-down layer 1 at Y = ½. After six frames suppress only (0,1,0).
+Immediate Flow from X = 2 to 4 with body radius ¼ and arrival radius
+one returned `InvalidStart` for 100 frames. Scheduled requests failed
+too. The map remained materialized with one slot instead of five.
+
+[Publication](../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.StructuralPreparationWork.cs)
+had compared the graph's discovery generation (1) with the overlay's
+counter (0). Same-bake edits now keep the published slots and physical
+pages. [Replacements](../../src/Trailblazer/Pathing/Graph/Cells/NavigationMapInstance.ComposeWork.cs)
+follow the bake that began the reservation history. Reopen if an edit
+loses unrelated cells, a replacement imports unreserved discoveries,
+or a reverted reservation changes identity under preservation.
+
+Verified [scheduled top-down starts](../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.RegionalFlow.cs),
+[side-view supports](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Guides.cs)
+and [sparse spatial closure and restoration](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSparseVolumeCoverageTests.cs).
+[Replacement controls](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationMapStateOwnershipTests.cs)
+cover folded edits and one-credit resumption.
 
 ### TRB-Issue-197 - Spatial slope predicates disagree at the Move limit
 

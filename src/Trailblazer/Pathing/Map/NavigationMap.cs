@@ -271,9 +271,6 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
         return false;
     }
 
-    internal bool ContainsCell(GridForge.Spatial.VoxelIndex index) =>
-        FindCellIndex(index) >= 0;
-
     internal int FindCellIndex(GridForge.Spatial.VoxelIndex index)
     {
         int low = 0;

@@ -176,22 +176,20 @@ internal sealed partial class NavigationWorldGraph
                     "A prepared instance is retained together with its compose work.");
                 _mapId = mapId;
                 _directory.TryGet(_mapId, out _prior!);
-                if (_prior != null
+                // Default-cell discovery can advance the graph's slot generation
+                // without changing the bake that owns these overlay operations.
+                bool sameBake = _prior != null
                     && ReferenceEquals(_prior.Map, state.Map)
-                    && _prior.BakeVersion == state.BakeVersion
-                    && ReferenceEquals(_prior.Overlay, state.Overlay)
-                    && _prior.DynamicSlotGeneration == state.DynamicSlotGeneration
+                    && _prior.BakeVersion == state.BakeVersion;
+                if (sameBake
+                    && ReferenceEquals(_prior!.Overlay, state.Overlay)
                     && ReferenceEquals(_prior.DynamicAddresses, state.DynamicAddresses)
                     && ReferenceEquals(_prior.BakedCellLookup, state.BakedCellLookup))
                 {
                     ResetItem();
                     return true;
                 }
-                bool overlayOnly = _prior != null
-                    && ReferenceEquals(_prior.Map, state.Map)
-                    && _prior.BakeVersion == state.BakeVersion
-                    && _prior.DynamicSlotGeneration == state.DynamicSlotGeneration;
-                _compose = overlayOnly
+                _compose = sameBake
                     ? new NavigationMapInstance.ComposeWork(
                         state,
                         _prior!,

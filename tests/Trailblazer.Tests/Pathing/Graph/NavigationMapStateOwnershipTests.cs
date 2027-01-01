@@ -404,7 +404,7 @@ public sealed class NavigationMapStateOwnershipTests
         bool hasDefaultCell,
         bool expected)
     {
-        NavigationMapInstance.ComposeWork.ShouldAllocateDynamicSlot(kind, hasDefaultCell)
+        NavigationOperationCandidate.MapState.RequiresSlot(kind, hasDefaultCell)
             .Should().Be(expected);
     }
 
@@ -664,6 +664,82 @@ public sealed class NavigationMapStateOwnershipTests
         revertedSlot.Index.Should().Be(dynamic);
         retainRevertedSlot.Should().BeFalse(
             "a clean revert must not keep an unauthored dynamic slot in the next default baseline");
+    }
+
+    [Fact]
+    public void PreservedOverlaysAcquireReservationsWhenBakedCellsDisappear()
+    {
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(3, 0, 0));
+        var removed = new VoxelIndex(1, 0, 0);
+        var suppressed = new VoxelIndex(2, 0, 0);
+        var reserved = new VoxelIndex(3, 0, 0);
+        var original = new NavigationMapBuilder("map", grid).AddCell(default, Cell).AddCell(removed, Cell).Build();
+        var installed = FoldMap(new NavigationOperationCandidate(navigationAreaCount: 1),
+            new PreparedNavigationMap(original, 1)).Candidate;
+        var delta = new NavigationMapOverlayDelta("map", cells:
+        [
+            NavigationCellOverlayOperation.Set(default, Cell),
+            NavigationCellOverlayOperation.Set(removed, Cell),
+            NavigationCellOverlayOperation.Suppress(suppressed),
+            NavigationCellOverlayOperation.Set(reserved, Cell)
+        ]);
+        var before = FoldOverlay(installed, new NavigationOverlayTransaction([delta]), 2).Candidate;
+        var builder = new NavigationMapBuilder("map", grid).AddCell(default, Cell);
+        var replacement = FoldMap(before, new PreparedNavigationMap(builder.Build(), 2),
+            OverlayReplacementPolicy.PreserveAndRevalidate).Candidate;
+        var defaults = FoldMap(replacement, new PreparedNavigationMap(builder.SetDefaultCell(Cell).Build(), 3),
+            OverlayReplacementPolicy.PreserveAndRevalidate).Candidate;
+
+        before.TryGetState("map", out var first).Should().BeTrue();
+        replacement.TryGetState("map", out var second).Should().BeTrue();
+        defaults.TryGetState("map", out var third).Should().BeTrue();
+        first!.DynamicAddresses.Count.Should().Be(1);
+        second!.DynamicAddresses.Count.Should().Be(2);
+        third!.DynamicAddresses.Count.Should().Be(3);
+        defaults.TryGetSemanticState(new NavigationCellAddress("map", removed), out var source, out _, out _)
+            .Should().BeTrue();
+        source.Should().Be(NavigationCellSemanticSource.DynamicOverlaySet);
+        third.DynamicAddresses.TryGetValue(suppressed, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ReplacementResumesReservedAddressesEvenWhenTheOverlayRowsHaveReverted()
+    {
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(2, 0, 0));
+        var map = new NavigationMapBuilder("map", grid).AddCell(default, Cell).Build();
+        var candidate = FoldMap(new NavigationOperationCandidate(navigationAreaCount: 1),
+            new PreparedNavigationMap(map, 1)).Candidate;
+        var first = new VoxelIndex(2, 0, 0);
+        var second = new VoxelIndex(1, 0, 0);
+        NavigationOperationCandidate Change(NavigationCellOverlayOperation cell, long sequence) =>
+            FoldOverlay(candidate, new NavigationOverlayTransaction(
+                [new NavigationMapOverlayDelta("map", [cell])]), sequence).Candidate;
+
+        candidate = Change(NavigationCellOverlayOperation.Set(first, Cell), 2);
+        candidate.TryGetState("map", out var initial).Should().BeTrue();
+        var previous = NavigationMapInstanceTestFactory.ComposeDetached(initial!, null, 1);
+        previous.TryGetSlot(first, out int priorSlot).Should().BeTrue();
+
+        candidate = Change(NavigationCellOverlayOperation.RevertToBake(first), 3);
+        candidate = Change(NavigationCellOverlayOperation.Set(second, Cell), 4);
+        candidate = Change(NavigationCellOverlayOperation.RevertToBake(second), 5);
+        candidate = FoldMap(candidate, new PreparedNavigationMap(map, 2),
+            OverlayReplacementPolicy.PreserveAndRevalidate).Candidate;
+        candidate.TryGetState("map", out var next).Should().BeTrue();
+        next!.Overlay.CellCount.Should().Be(0);
+        var work = new NavigationMapInstance.ComposeWork(next, previous, 2);
+        var budget = TrailblazerWorldContextSettings.Default.MaintenanceBudget;
+        var meter = new MaintenanceWorkMeter(budget);
+        meter.TryConsumeOverlaySlots(budget.MaxOverlaySlots - 1).Should().BeTrue();
+        work.Advance(meter).Should().BeFalse();
+        meter.Reset();
+        meter.TryConsumeOverlaySlots(budget.MaxOverlaySlots - 1).Should().BeTrue();
+        work.Advance(meter).Should().BeTrue();
+        work.Result.TryGetSlot(first, out int retained).Should().BeTrue();
+        retained.Should().Be(priorSlot);
+        work.Result.TryGetSlot(second, out int added).Should().BeTrue();
+        added.Should().Be(priorSlot + 1);
+        previous.TryGetSlot(second, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -1329,14 +1405,15 @@ public sealed class NavigationMapStateOwnershipTests
 
     private static NavigationMapFoldWork FoldMap(
         NavigationOperationCandidate source,
-        PreparedNavigationMap prepared)
+        PreparedNavigationMap prepared,
+        OverlayReplacementPolicy policy = OverlayReplacementPolicy.Clear)
     {
         TrailblazerWorldContextSettings settings = TrailblazerWorldContextSettings.Default;
         int corridorCapacity = settings.OperationLimits.MaxCorridorCells;
         var work = new NavigationMapFoldWork(
             source,
             prepared,
-            OverlayReplacementPolicy.Clear,
+            policy,
             settings.OperationLimits,
             new GridCellPrism[corridorCapacity],
             new Vector3d[(corridorCapacity * 2) - 2],

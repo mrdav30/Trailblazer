@@ -69,6 +69,40 @@ public sealed partial class NavigationSideViewTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void SuppressingOneDefaultCellPreservesTheOtherSupportedSteps(PathAlgorithm algorithm)
+    {
+        using var context = Scene(out _);
+        var builder = SideView("side", Grid).SetDefaultCell(Solid);
+        // Author only the floor geometry. Each support owner comes from the default.
+        for (int x = 0; x <= 4; x++)
+            builder.AddPlanarSupport(Cell(x).Index, new((Fixed64)x - Fixed64.Half, -Fixed64.Half),
+                new((Fixed64)x + Fixed64.Half, -Fixed64.Half));
+        Publish(context, builder.Build());
+        var profile = Profile();
+        Anchor(context, Cell(0), profile, out _).Should().Be(NavigationGuideStatus.Success);
+        Anchor(context, Cell(3), profile, out var middle).Should().Be(NavigationGuideStatus.Success);
+
+        var delta = new NavigationMapOverlayDelta("side", [NavigationCellOverlayOperation.Suppress(Cell(0).Index)]);
+        var edit = new NavigationOverlayCommitOperation(new PreparedNavigationOverlay(
+            new NavigationOverlayTransaction([delta])), 3, context.FrameCount + 1);
+        context.Pathing.Admit(edit).Should().BeTrue();
+        Advance(context);
+        edit.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        Anchor(context, Cell(0), profile, out _).Should().Be(NavigationGuideStatus.InvalidStart);
+
+        RequestSideView(context, Cell(2), Cell(4), profile, algorithm, out var result)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var guide = result;
+        guide.TotalCost.Should().Be(Fixed64.Two);
+        guide.TryAdvanceStep().Should().Be(NavigationGuideStatus.Success);
+        guide.TryGetCurrentStep(out var owner, out var center).Should().Be(NavigationGuideStatus.Success);
+        owner.Should().Be(Cell(3));
+        center.Should().Be(middle);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void GuideRejectsStepCostOverflowWithoutReturningALease(PathAlgorithm algorithm)
     {
         using var context = Scene(out _);

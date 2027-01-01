@@ -140,17 +140,7 @@ internal sealed class NavigationOverlayFoldWork
                     }
                     _overlay = _overlay!.Apply(change, _operationSequence);
                     _working.RecordPersistentCopies(_overlay.LastApplyCopiedNodeCount);
-                    if (!_current.Map.ContainsCell(change.Index)
-                        && (change.Kind == NavigationCellOverlayOperationKind.Set
-                            || (change.Kind == NavigationCellOverlayOperationKind.Suppress
-                                && _current.Map.DefaultCell.HasValue)))
-                    {
-                        _dynamicAddresses = _dynamicAddresses!.Set(
-                            change.Index,
-                            0,
-                            out int copiedNodes);
-                        _working.RecordPersistentCopies(copiedNodes);
-                    }
+                    _dynamicAddresses = _current.ReserveAddress(change, _dynamicAddresses!, _working);
                 }
                 ReadOnlySpan<NavigationConnectionOverlayOperation> connections = delta.ConnectionSpan;
                 while (_connectionIndex < connections.Length)
@@ -187,7 +177,7 @@ internal sealed class NavigationOverlayFoldWork
                     _current.BakeVersion,
                     _current.PreparedMapRetainedBytes,
                     _overlay!,
-                    _current.DynamicSlotGeneration,
+                    _current.ReservationStartBake,
                     _dynamicAddresses!,
                     _current.BakedCellLookup);
                 _working.RecordMapStateOwnership(

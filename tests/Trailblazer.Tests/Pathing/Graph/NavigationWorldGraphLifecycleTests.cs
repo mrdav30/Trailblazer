@@ -750,8 +750,10 @@ public sealed class NavigationWorldGraphLifecycleTests
         oldSlot.Should().Be(originalSlot);
     }
 
-    [Fact]
-    public void PreserveReplacement_ShouldRejectBakeThatAbsorbsReservedDynamicAddress()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreserveReplacement_ShouldRejectBakeThatAbsorbsOrExcludesReservedDynamicAddress(bool shrink)
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         var configuration = new GridConfiguration(
@@ -768,11 +770,11 @@ public sealed class NavigationWorldGraphLifecycleTests
         AdmitCellOverlay(context, NavigationCellOverlayOperation.RevertToBake(dynamic), 3);
         context.Simulate();
 
-        configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        NavigationMap replacement = new NavigationMapBuilder("map", binding)
-            .AddCell(default, SolidCell)
-            .AddCell(dynamic, SolidCell)
-            .Build();
+        var target = shrink ? new GridConfiguration(Vector3d.Zero, new Vector3d(1, 0, 0)) : configuration;
+        var builder = new NavigationMapBuilder("map", target).AddCell(default, SolidCell);
+        if (!shrink)
+            builder.AddCell(dynamic, SolidCell);
+        NavigationMap replacement = builder.Build();
         var operation = new NavigationMapCommitOperation(
             new PreparedNavigationMap(replacement, 2),
             OverlayReplacementPolicy.PreserveAndRevalidate,

@@ -23,6 +23,7 @@ internal sealed partial class NavigationMapInstance
         private readonly int _changeCount;
         private readonly string? _mapId;
         private readonly bool _isOverlayCompose;
+        private readonly bool _preserveSlots;
         private readonly long _version;
         private PersistentVoxelIndexMap<NavigationDynamicCellSlot> _dynamicSlots;
         private PersistentIntMap<VoxelIndex> _dynamicSlotIndexes;
@@ -37,7 +38,8 @@ internal sealed partial class NavigationMapInstance
         private int _retainedCopiedSemanticPages;
         private int _newAddressCount;
         private int _cellIndex;
-        private int _changeIndex;
+        // Replacements consume reserved addresses, overlays consume the frame's changes.
+        private int _sourceIndex;
         private bool _changeDebited;
         private bool _lookupDebited;
         private NavigationMapOverlayDelta? _activeDelta;
@@ -55,17 +57,18 @@ internal sealed partial class NavigationMapInstance
             _version = version;
             _semanticPages = PersistentIntMap<NavigationSemanticPage>.Empty;
             _physicalPages = PersistentIntMap<NavigationPhysicalPage>.Empty;
-            if (previous != null
-                && previous.DynamicSlotGeneration == state.DynamicSlotGeneration)
+            _preserveSlots = previous != null && state.ReservationStartBake <= previous.BakeVersion;
+            if (_preserveSlots
+                && ReferenceEquals(previous!.DynamicAddresses, state.DynamicAddresses)
+                && previous.DynamicSlotCount == state.DynamicAddresses.Count)
             {
-                // PreserveAndRevalidate keeps the exact logical dynamic-address set. Reuse its
-                // Reverse and captured-sequence roots; only baked ordinals can force
-                // semantic-page rebuilds.
+                // All previous slots are reserved. No discoveries belong only to the old default.
                 _dynamicSlots = previous._dynamicSlots;
                 _dynamicSlotIndexes = previous._dynamicSlotIndexes;
                 _dynamicBaselineCapturedChangeSequences =
                     previous._dynamicBaselineCapturedChangeSequences;
                 _nextDynamicSlot = previous._nextDynamicSlot;
+                _sourceIndex = state.DynamicAddresses.Count;
             }
             else
             {
@@ -79,7 +82,7 @@ internal sealed partial class NavigationMapInstance
         internal ComposeWork(
             NavigationOperationCandidate.MapState state,
             NavigationMapInstance previous,
-            NavigationMapOverlayDelta delta,
+            NavigationMapOverlayDelta? delta,
             long version)
         {
             _state = state;
@@ -106,24 +109,11 @@ internal sealed partial class NavigationMapInstance
             int changeCount,
             string mapId,
             long version)
+            : this(state, previous, delta: null, version)
         {
-            _state = state;
-            _previous = previous;
             _changes = changes;
             _changeCount = changeCount;
             _mapId = mapId;
-            _isOverlayCompose = true;
-            _version = version;
-            _dynamicSlots = previous._dynamicSlots;
-            _dynamicSlotIndexes = previous._dynamicSlotIndexes;
-            _dynamicBaselineCapturedChangeSequences =
-                previous._dynamicBaselineCapturedChangeSequences;
-            _nextDynamicSlot = previous._nextDynamicSlot;
-            _semanticPages = previous._semanticPages;
-            _physicalPages = previous._physicalPages;
-            _gridIdentity = previous.GridIdentity;
-            _baselineCapturedChangeSequence = previous.BaselineCapturedChangeSequence;
-            _gridLastChangeSequence = previous.GridLastChangeSequence;
         }
 
         internal NavigationMapInstance Result { get; private set; } = null!;
@@ -205,16 +195,10 @@ internal sealed partial class NavigationMapInstance
             }
             else
             {
-                int cellCount = _delta?.Cells.Count ?? _state.Overlay.CellCount;
-                while (_cellIndex < cellCount)
-                {
-                    if (!meter.TryConsumeOverlaySlots(1))
-                        return false;
-                    NavigationCellOverlayOperation operation = _delta == null
-                        ? _state.Overlay.GetCellAt(_cellIndex++)
-                        : _delta.Cells[_cellIndex++];
-                    ApplyCellOperation(operation);
-                }
+                if (!_isOverlayCompose && !AdvanceReservations(meter))
+                    return false;
+                if (!AdvanceCells(meter, _delta))
+                    return false;
             }
             if (_isOverlayCompose && _newAddressCount > 0)
             {
@@ -227,7 +211,7 @@ internal sealed partial class NavigationMapInstance
                 _state.Map,
                 _state.BakeVersion,
                 _state.Overlay,
-                _state.DynamicSlotGeneration,
+                SlotGeneration,
                 _dynamicSlots,
                 _dynamicSlotIndexes,
                 _nextDynamicSlot,
@@ -253,9 +237,45 @@ internal sealed partial class NavigationMapInstance
             return true;
         }
 
+        private long SlotGeneration => _previous == null ? 0
+            : _isOverlayCompose || _preserveSlots
+                ? _previous.DynamicSlotGeneration
+                : checked(_previous.DynamicSlotGeneration + 1);
+
+        // Reversion removes an overlay row but keeps its address reserved.
+        // Visit just those addresses, never the grid covered by the previous default.
+        private bool AdvanceReservations(MaintenanceWorkMeter meter)
+        {
+            while (_sourceIndex < _state.DynamicAddresses.Count)
+            {
+                if (!meter.TryConsumeOverlaySlots(1))
+                    return false;
+                VoxelIndex index = _state.DynamicAddresses.GetKeyAt(_sourceIndex++);
+                // New addresses must clear even the reservations we haven't visited yet.
+                // Otherwise keep only the retained high water, so rediscovering defaults
+                // on every rebake cannot consume another grid's worth of slot numbers.
+                int slot = _nextDynamicSlot;
+                if (_preserveSlots)
+                    slot = _previous!.TryGetDynamicSlot(index, out var prior)
+                        ? prior.Slot
+                        : Math.Max(slot, _previous._nextDynamicSlot);
+                _nextDynamicSlot = Math.Max(_nextDynamicSlot, checked(slot + 1));
+                AddDynamicSlot(index, slot);
+            }
+            return true;
+        }
+
+        private void AddDynamicSlot(VoxelIndex index, int slot)
+        {
+            _dynamicSlots = _dynamicSlots.Set(index, new NavigationDynamicCellSlot(index, slot), out int slotCopies);
+            RecordPersistentCopies(slotCopies, 64L);
+            _dynamicSlotIndexes = _dynamicSlotIndexes.Set(slot, index, out int indexCopies);
+            RecordPersistentCopies(indexCopies, 72L);
+        }
+
         private bool AdvanceOverlaySequence(MaintenanceWorkMeter meter)
         {
-            while (_changeIndex < _changeCount)
+            while (_sourceIndex < _changeCount)
             {
                 if (!_changeDebited)
                 {
@@ -263,7 +283,7 @@ internal sealed partial class NavigationMapInstance
                         return false;
                     _changeDebited = true;
                 }
-                NavigationOperationFrameChange change = _changes![_changeIndex];
+                NavigationOperationFrameChange change = _changes![_sourceIndex];
                 if (change.Kind != NavigationOperationFrameChangeKind.Overlay)
                 {
                     CompleteSequenceChange();
@@ -278,25 +298,30 @@ internal sealed partial class NavigationMapInstance
                         change.PreparedOverlay!.Transaction.MapSpan,
                         _mapId!);
                 }
-                if (_activeDelta == null)
-                {
-                    CompleteSequenceChange();
-                    continue;
-                }
-                while (_cellIndex < _activeDelta.Cells.Count)
-                {
-                    if (!meter.TryConsumeOverlaySlots(1))
-                        return false;
-                    ApplyCellOperation(_activeDelta.Cells[_cellIndex++]);
-                }
+                if (_activeDelta != null && !AdvanceCells(meter, _activeDelta))
+                    return false;
                 CompleteSequenceChange();
+            }
+            return true;
+        }
+
+        private bool AdvanceCells(MaintenanceWorkMeter meter, NavigationMapOverlayDelta? delta)
+        {
+            int count = delta?.Cells.Count ?? _state.Overlay.CellCount;
+            while (_cellIndex < count)
+            {
+                if (!meter.TryConsumeOverlaySlots(1))
+                    return false;
+                ApplyCellOperation(delta == null
+                    ? _state.Overlay.GetCellAt(_cellIndex++)
+                    : delta.Cells[_cellIndex++]);
             }
             return true;
         }
 
         private void CompleteSequenceChange()
         {
-            _changeIndex++;
+            _sourceIndex++;
             _cellIndex = 0;
             _changeDebited = false;
             _lookupDebited = false;
@@ -335,22 +360,12 @@ internal sealed partial class NavigationMapInstance
                 slot = dynamicSlot.Slot;
             }
             if (slot < 0
-                && ShouldAllocateDynamicSlot(
+                && NavigationOperationCandidate.MapState.RequiresSlot(
                     operation.Kind,
                     _state.Map.DefaultCell.HasValue))
             {
                 slot = _nextDynamicSlot++;
-                var addedDynamicSlot = new NavigationDynamicCellSlot(operation.Index, slot);
-                _dynamicSlots = _dynamicSlots.Set(
-                    operation.Index,
-                    addedDynamicSlot,
-                    out int slotCopies);
-                RecordPersistentCopies(slotCopies, 64L);
-                _dynamicSlotIndexes = _dynamicSlotIndexes.Set(
-                    slot,
-                    operation.Index,
-                    out int indexCopies);
-                RecordPersistentCopies(indexCopies, 72L);
+                AddDynamicSlot(operation.Index, slot);
                 _newAddressCount++;
             }
             if (slot < 0)
@@ -378,11 +393,6 @@ internal sealed partial class NavigationMapInstance
             }
             _semanticPages = updated;
         }
-
-        internal static bool ShouldAllocateDynamicSlot(
-            NavigationCellOverlayOperationKind kind,
-            bool hasDefaultCell) => kind == NavigationCellOverlayOperationKind.Set
-            || hasDefaultCell && kind == NavigationCellOverlayOperationKind.Suppress;
 
         private bool HasSameSemanticState(
             int slot,

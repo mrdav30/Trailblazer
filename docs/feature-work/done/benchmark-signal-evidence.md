@@ -206,22 +206,186 @@ graphs, capacity and promotion separately before relying on that skip.
 
 ## Crowd baselines
 
-For [#081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081),
-check the [available commands](../../benchmarking.md#running) first.
-Keep comparable scenarios in the existing benchmark project. Capture
-revisions, profile, runtime, settings and replay hashes. Compare cold
-setup, first use and warm trips separately. Measure allocations and
-the complete frame containing each peak alongside typical frame time.
+[TRB-Benchmark-081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081)
+uses the [existing benchmark host](../../benchmarking.md#whole-crowd-replays).
+Start with Trailblazer `d1f67b1a` plus this capture change, Windows x64,
+Core i7-9700K, SDK 10.0.405, .NET 10.0.16, default tiering and GC,
+`DOTNET_PROCESSOR_COUNT=4` and `UseLocalLsfStack=true`. The pinned sources
+were Chronicler `9cf9296f`, FixedMathSharp `d35a8113`, SwiftCollections
+`825ac4dd`, GridForge `8ee6425f` and Gravitas `0a792ccd`. Timings below
+use Release. Repeat the same build before comparing another revision.
 
-| Workload | What to retain across revisions |
-| --- | --- |
-| [64 and 128 walkers at a gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes) | Movement counts, neighbor work, p99 frame cost and arrival tail with default and zero weights |
-| [100 walkers at a wall](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#starting-and-moving-together) | Cold search work, guide size, sharing, readiness and travel |
-| [1,000 walkers at a wide gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-held-up-the-second-walker) | First, second, median and last committed start, refusals and starvation under sustained demand |
-| [Stationary and moving goals](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough) | Candidate counts, order replacements, distinct positions and turnbacks |
-| [Gate closure and reopening](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs) | Publication, invalidation, recovery time and held-reader storage |
-| [World capacity](../../benchmarking.md#query-slot-reservation) | Query slots versus readers, retained memory and two-world peak |
-| [Warm identical orders](#trb-benchmark-070---identical-warm-spatial-flow-orders) | Shared checkouts, validation, collection and disposal for A* and Flow |
+### The historical 2 ms allowance
+
+Run the [balanced guided frames](../../benchmarking.md#complete-guided-host-frames)
+command with three launches, ten warmups and 30 actual blocks. Use
+`AnalyzeGuidedFrames.ps1` on the console log. Each block follows 32
+preparation frames with 64 timed frames at 32 Hz. The historical host
+steps the context and then prepares and commits each actor in turn.
+It excludes the late world step, initial acquisition and map publication.
+
+| Case | Median block ms | Frame median / p95 / p99 ms | Peak ms | Frames over 2 ms | Final frame checksum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A*/100 | 74.12 | 1.15 / 1.34 / 1.55 | 2.34 | 4 | `-1044458417119728861` |
+| Flow/100 | 38.94 | 0.61 / 0.77 / 0.90 | 1.35 | 0 | `-4467981761698902653` |
+| Flow/500 | 241.70 | 3.74 / 4.42 / 4.80 | 5.77 | 5,760 | `-7942774534287137149` |
+
+Each case had 5,760 measured frames, 0 B of frame allocation and no GC
+overlap. All frame checksums matched a separate sizing run during other
+validation work. That run measured Flow/500 at 4.03 / 4.93 ms median / p95.
+Keep the quiet run as the reference. The historical 4.39 / 5.01 ms came
+from a different runtime and launch protocol. This comparison establishes
+a baseline only. Every Flow/500 frame still missed 2 ms.
+
+### From submission to arrival
+
+The [38 trip cases](2027-01-01-crowd-baselines.csv) matched across
+Release and ReleaseLean, including every actor’s start and arrival,
+movement counts per frame, acquisition counters and replay hashes.
+The hash folds committed XYZ, first start, first arrival and waiting
+status in actor order each frame. Read it as signed 64-bit text. These
+32 Hz spatial runs use a motor and steering, with no physics response.
+Arrival can leave bodies overlapping.
+
+Repeat [crowd-capture](../../benchmarking.md#whole-crowd-replays) with
+the following repetition counts. Discard the indicated initial runs
+from timing only. The CSV takes the median within each launch, then the
+median across launches, separately for each column. Peak means the
+median of trip maxima. The last three columns describe the first frame
+matching that peak in launch and repetition order. Moving at p99 is
+sampled on each trip’s p99 frame. Use the raw arrays for individual spikes.
+
+| Selection | Launches × repetitions | Discard per launch |
+| --- | ---: | ---: |
+| edits | 3 × 17 | 12 |
+| gate | 3 × 7 | 2 |
+| pursuit | 1 × 7 | 2 |
+| wall | 1 × 5 | 2 |
+| wide | 1 × 4 | 1 |
+
+Cold starts with empty caches. Repeat uses fresh actors in that world.
+Primed trips follow Immediate requests and, except for the exact control,
+an overlay. Setup is shared across cold and repeat rows. Publication
+measures the final edit separately. Trip time excludes setup, priming,
+actor activation and the first order. Peak leased plus reserved bytes
+and cached bytes are separate end-of-frame samples. They can include
+the same payload. First guide means the first observed guided walker.
+Start percentiles omit walkers already in range. A turnback means a
+negative dot product between successive nonzero steps.
+
+#### First use
+
+In all three fresh `gate` launches, A*/64 peaked on frame two before
+any walker moved (94.48–104.91 ms, 5,856 B). Median world setup,
+activation and submission took 245.94, 33.68 and 7.76 ms respectively.
+The first trip took 1,360.61 ms and allocated 125,728 B at the median.
+After two warmups the same empty-cache trip took 204.39 ms and
+110,560 B. Its median peak was frame 21 at 5.04 ms with 40 walkers
+moving. Separate first execution from cache state before attributing
+a spike to search or steering. These samples include runtime startup
+effects and do not isolate compilation.
+
+#### How many walkers move at once?
+
+Use [M6’s gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+in reverse origin order. These are cold trips. The weighted timer includes
+counting accepted group contributions. Zero weights change the trajectories
+as well as the work, so subtracting the two timings cannot isolate a method.
+
+| Walkers | First / last start | Last arrival | Group contributions | Frame p99 ms, default / zero weights |
+| --- | ---: | ---: | ---: | ---: |
+| A*/64 | 3 / 34 | 184 | 322,698 | 3.60 / 2.31 |
+| Flow/64 | 17 / 32 | 192 | 341,577 | 2.12 / 1.29 |
+| A*/128 | 4 / 126 | 281 | 1,483,977 | 5.18 / 2.75 |
+| Flow/128 | 34 / 56 | 299 | 1,185,140 | 4.30 / 2.47 |
+
+For [formation placement](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough),
+compare the same 64 walkers chasing a target shifted by +1, +2 and +1
+along Z on frames 17, 33 and 49. Cold Flow first moved on 51, repeat
+on 3. The cold trip ended on 227 with ten distinct positions and 1,489
+overlapping pairs. The repeat ended on 215 with one position. Test
+retarget cadence separately from spacing.
+
+#### Long trips and ticket pressure
+
+- The [100-walker wall](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#starting-and-moving-together)
+  used 10,000 nodes, one workspace and 101 readers. Flow started 31
+  builds with continuation, expanding 9,895 nodes in total. First / second /
+  median / last movement was 919 / 935 / 1,023 / 1,086. The last arrival
+  was 3,024. Repeat used one checkout and 99 followers, with starts
+  3 / 3 / 9 / 15 and last arrival 1,976. Peak cache was 761,216 B in both.
+- The [1,000-walker gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-held-up-the-second-walker)
+  keeps 65 tickets with 1,008 readers, 1 MiB of descriptor space,
+  zero weights and retirement on arrival. Far first gave starts
+  164 / 164 / 231 / 298. Moving actor 991 to the front for submission
+  and the first prepare gave 16 / 170 / 233 / 300. Both orders exposed
+  935 walkers to capacity pressure and all arrived by frame 762. Both
+  repeats started the last walker on 138 and finished on 595.
+
+#### Publication and recovery
+
+Reproducing [D5’s 64-walker edits](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#whole-frame-cost)
+gives the following reference for radius three. Sixteen walkers already
+meet the order. A distant edit preserves every route. Closing the gate
+requires the bypass. Reopening starts from a primed, closed gate.
+
+| Edit | Last start A* / Flow | Last arrival A* / Flow | Build starts A* / Flow | Trip ms A* / Flow |
+| --- | ---: | ---: | ---: | ---: |
+| Distant | 9 / 7 | 86 / 89 | 0 / 0 | 24.49 / 26.94 |
+| Close | 51 / 16 | 234 / 204 | 64 / 1 | 65.38 / 63.12 |
+| Reopen | 34 / 16 | 116 / 99 | 64 / 2 | 29.37 / 30.71 |
+
+Keeping one stale reader through these gate changes preserved movement
+hashes. On closure, Flow’s peak leased plus reserved bytes rose from
+360,896 to 370,600. All leases and reservations drained after reset
+and disposal. Use the new elapsed times for future comparisons. D5’s
+7.4% additional A* trip cycles at closure and 25% saving on the distant
+edit compared different revisions.
+
+### Sparse transfer order
+
+Follow [D5’s blocked region](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#sparse-maps-and-publication)
+with 64 starts ordered by increasing X then Z or the reverse. Use 240
+lookups and 32 candidate credits, one workspace and 128 readers.
+Run `crowd-capture sparse 2`. Compare the same host and sibling pins
+with the core from `eb5ad78f` (before [#084](#trb-benchmark-084---repeated-offers-of-short-regional-fields)).
+Each pair below is forward / reverse. Both hex orientations agreed on timing.
+
+| Grid | Component slots | First transfer | Last before | Last now | Builds now | Candidates now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rectangle | 1 | 50 / 47 | 101 / 201 | 101 / 103 | 1 / 3 | 1,664 / 1,716 |
+| Rectangle | 2 | 50 / 47 | 55 / 152 | 55 / 58 | 1 / 3 | 89 / 91 |
+| Hex | 1 | 78 / 76 | 113 / 190 | 113 / 114 | 1 / 2 | 1,152 / 1,170 |
+| Hex | 2 | 78 / 76 | 88 / 165 | 88 / 89 | 1 / 2 | 81 / 82 |
+
+D5 recorded 56 / 153 and 90 / 167. The original driver did not pin every
+setting or ring order. Use the matched rows above. With one slot the
+origin fills the component list. The conservative capacity check then
+falls back to a fresh scan even if the goal uses that same component.
+Two slots permit replay. Every terminal and raw cost matched uncached
+Immediate. Hashes were `1306969225332920195` (rectangle),
+`-2421074028530582859` (pointy) and `-3245453314405163089` (flat).
+
+### Orders and world capacity
+
+Repeat [#070’s identical orders](#trb-benchmark-070---identical-warm-spatial-flow-orders)
+with `crowd-capture identical 4`. Each cold wave starts one build.
+Each warm wave checks out one payload with 63 or 999 followers and
+pays cost 11 per route. Take the median wave per repetition, then the
+median of the four results. Times include submission through disposal.
+
+| Readers | Warmup / timed waves | First / last transfer | Warm A* / Flow ms | Bytes per wave | Transfer hash |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 | 20 / 80 | 2 / 17 | 1.39 / 0.47 | 23,040 | `-1051677340049120456` |
+| 1,000 | 2 / 5 | 1 / 250 | 9.06 / 6.81 | 360,000 | `2719255493115583110` |
+
+Run [query-capacity-capture 2](../../benchmarking.md#query-slot-reservation)
+and [world-memory-capture 3](../../benchmarking.md#world-memory-and-replacement)
+with concurrent GC disabled. Mixed waves completed 1, 2, 4 and 8 queries
+at their respective slot limits. At two slots, median live bytes in
+both profiles were 18,448,304 with 128 readers per pool and 19,281,936
+with 1,000. Two simultaneous worlds retained 36,896,608 and 38,563,872 B
+respectively. A replacement returned to the one-world median.
 
 ## Closed Signals
 

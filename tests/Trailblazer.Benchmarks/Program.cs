@@ -26,6 +26,9 @@ internal static class Program
         if (string.Equals(command, "world-memory-capture", StringComparison.OrdinalIgnoreCase) && args.Length == 2)
             return NavigationWorldMemoryCapture.Run(int.Parse(args[1]));
 
+        if (string.Equals(command, "crowd-capture", StringComparison.OrdinalIgnoreCase) && args.Length == 3)
+            return NavigationCrowdCapture.Run(args[1], int.Parse(args[2]));
+
         if (string.Equals(command, "crowd-first-motion", StringComparison.OrdinalIgnoreCase)
             && args.Length >= 2 && args.Length <= 3)
             return NavigationCrowdFirstMotionCapture.Run(int.Parse(args[1]), args.Length == 3 ? args[2] : null);
@@ -169,6 +172,7 @@ internal static class Program
         Console.WriteLine("  dotnet run --project tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj -c Release -f net10.0");
         Console.WriteLine("  dotnet run --project tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj -c Release -f net10.0 -- all --list flat");
         Console.WriteLine();
+        Console.WriteLine("  crowd-capture <gate|edits|pursuit|wall|wide|sparse|identical> <repetitions>");
         Console.WriteLine("Leading arguments that do not start with '-' are treated as benchmark selections.");
         Console.WriteLine("Remaining arguments are forwarded to BenchmarkDotNet.");
         Console.WriteLine();

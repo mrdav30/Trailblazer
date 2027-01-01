@@ -115,7 +115,8 @@ internal static class NavigationGraphBenchmarkScenario
         int cacheEntries = 128,
         int? activeLeaseCapacity = null,
         int? dynamicCellSlotsPerMap = null,
-        NavigationSchedulingSettings scheduling = null)
+        NavigationSchedulingSettings scheduling = null,
+        int flowComponentCapacity = 1)
     {
         // Held guides do not require one search workspace per consumer.
         int activeLeases = activeLeaseCapacity ?? concurrentQueries;
@@ -130,7 +131,7 @@ internal static class NavigationGraphBenchmarkScenario
         long maximumFlowPayloadBytes = NavigationFlowFieldPayload.GetMaximumRetainedBytes(
             nodeCapacity,
             nodeCapacity - 1,
-            componentCount: 1,
+            componentCount: flowComponentCapacity,
             pageCapacity);
         NavigationQueryLimits queryLimits = new(
             maxBatchItems: concurrentQueries,
@@ -147,7 +148,7 @@ internal static class NavigationGraphBenchmarkScenario
             aStarWorkspaceComponentCapacity: 1,
             flowWorkspaceMapCapacity: 1,
             flowWorkspaceEndpointPageCapacity: pageCapacity,
-            flowWorkspaceComponentCapacity: 1,
+            flowWorkspaceComponentCapacity: flowComponentCapacity,
             flowWorkspaceNodeCapacity: nodeCapacity,
             maxFlowCacheEntries: cacheEntries,
             maxFlowReusablePayloadBytes: Math.Max(33_554_432L, maximumFlowPayloadBytes * cacheEntries),

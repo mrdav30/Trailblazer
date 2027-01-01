@@ -63,6 +63,14 @@ physics. On the planar line, 64 grouped top-down walkers had four
 destinations with an exact order. Radius three let all 64 stop at X = 15
 even when the center at X = 18 was open.
 
+Replay the [#081 controls](done/benchmark-signal-evidence.md#crowd-baselines)
+before changing placement. The `edits` command retains the D5 opening and
+bypass. Compare `gate` with `pursuit` for 64 walkers. Replacing a cold
+Flow order on frames 17, 33 and 49 delayed the first displacement from
+17 to 51. Separate time waiting for the latest order from time on an
+approach. Check both first motion and the final pair count when changing
+the cadence or requiring a minimum target displacement.
+
 Separate first movement from arrival and the time spent finding a place.
 Count already satisfied orders, bodies still registered after arrival,
 distinct accepted positions and pairs strictly closer than the sum of

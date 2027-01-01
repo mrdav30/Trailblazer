@@ -879,6 +879,67 @@ validates its exact algorithm/count mapping and keeps control keys disjoint from
 historical records. Analyze formal BDN logs with `AnalyzeGuidedFrames.ps1`, not
 the standalone smoke log.
 
+### Whole-crowd replays
+
+Use `crowd-capture` to follow a Scheduled order until the last walker
+arrives or a bounded run fails. Use [guided frames](#complete-guided-host-frames)
+for the historical Flow/500 comparison. That fixture measures a fixed
+window of active travel.
+
+```powershell
+$hostDll = 'tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll'
+foreach ($scene in 'gate','edits','pursuit','wall','wide','sparse','identical') {
+    dotnet $hostDll crowd-capture $scene 2 > "$scene.log"
+    if ($LASTEXITCODE) { throw "Failed $scene" }
+}
+```
+
+Record the commit, sibling pins, configuration and runtime with the logs.
+Repeat the same revision first. Check deterministic outcomes before
+comparing timings. The first run includes first use of the measured code.
+For sustained costs, increase the repetition count, retain the warmups
+separately and repeat in fresh processes with no competing builds.
+
+| Selection | Question |
+| --- | --- |
+| `gate` | How many of 64 or 128 walkers move together with default or zero local weights? |
+| `edits` | How do 64 walkers recover after a distant edit, gate closure or reopening? What if one old reader stays live? |
+| `pursuit` | How does the 64-walker gate change when the target moves forward twice and back once? |
+| `wall` | How much search and sharing does Flow need to get 100 walkers around a long wall? |
+| `wide` | When do the first, second and last of 1,000 walkers move if the nearest origin goes first? |
+| `sparse` | Does reversing 64 Flow orders change when answers arrive on rectangles and both hex orientations? |
+| `identical` | What does a shared checkout cost for 64 or 1,000 identical orders? |
+
+Each command writes prefixed JSON lines. Divide ticks by `Frequency`
+in `CROWD_RUNTIME` for seconds. `CROWD_SETUP` includes world creation,
+map publication and order construction. `CROWD_TRIP` separates actor
+activation, initial order submission, overlay publication and travel.
+Travel includes the context step, all prepares, all commits and the late
+world step. Retargets on frames 17, 33 and 49 count inside those frames.
+Observation, retiring wide-gate arrivals, sorting and output are outside
+the timer. Allocation counts are current-thread bytes.
+
+- Compare `replay` first. Check the per-actor starts and arrivals if a
+  hash changes. Frame one is the first fixed step. A zero start means
+  the actor already met its order. Arrival requires the steering signal.
+- Compare the nearest-rank median, p95, p99 and peak in `timing`.
+  Inspect the corresponding `Moving`, `FrameTicks` and `FrameBytes`
+  arrays together. Frame numbers start at one, array indices at zero.
+- `capacityActors` counts distinct walkers reporting capacity pressure.
+  `CapacityFrames` counts actor-frames with that status, which can
+  persist while a walker waits. Neither counts individual ticket attempts.
+- `contributions` counts velocity reads for accepted group neighbors
+  inside the measured steering code. It excludes rejected hits and
+  avoidance-only work. Use the zero-weight runs as workload controls.
+- `SPARSE_GATE` reports transfer frames in actor order, regardless of
+  submission order. Compare `componentSlots` one and two to isolate
+  destination rescans. All answers must match an uncached Immediate query.
+  `IDENTICAL_ORDERS` separates first use and timed warm waves, including
+  submission, transfer and disposal.
+
+See the [reference measurements](feature-work/done/benchmark-signal-evidence.md#crowd-baselines)
+for scene settings and limits on comparisons.
+
 ### Scheduled crowd first movement
 
 `crowd-first-motion` measures a new guided trek through the first committed

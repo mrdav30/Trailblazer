@@ -22,26 +22,7 @@ correctness defects.
 
 ## Active Signals
 
-Follow the [work order](feature-work-overview.md#active-coordination).
-
-<a id="trb-benchmark-081"></a>
-
-### TRB-Benchmark-081 - Repeatable full-crowd baselines
-
-**Medium.** Bring the recurring [replays](done/benchmark-signal-evidence.md#crowd-baselines)
-into the [existing benchmark project](../../tests/Trailblazer.Benchmarks/README.md)
-where current commands lack coverage. Start by replaying the same
-revision twice and verifying identical outcomes. Refresh the historical
-[Flow/500 result](#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
-before comparing optimizations. The 2 ms navigation target remains
-unmet. Keep that accepted decision separate from this measurement work.
-Include the [D5 sparse gate controls](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#sparse-maps-and-publication).
-Reversing blocked Flow changed the last transfer from 56 to 153 frames
-on rectangles and 90 to 167 on hexes. Record submission order, first
-answer and total builds alongside the final transfer. Repeat the
-[64-walker spatial timings](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#whole-frame-cost).
-After the gate closed, A* started the last walker 51 frames earlier
-at 7.4% more trip cycles. A distant edit saved 25% instead.
+No active signals. See the [work order](feature-work-overview.md#active-coordination).
 
 ## Experimental Signals
 
@@ -63,6 +44,8 @@ condition holds.
 
 | Investigation | What would justify another run |
 | --- | --- |
+| [First Scheduled trip](done/benchmark-signal-evidence.md#first-use) | A fresh host misses its first movement budget. Profile frame two separately from later empty-cache trips and compare prewarming with a precompiled host before changing scheduler limits. |
+| [Sparse region reuse](done/benchmark-signal-evidence.md#sparse-transfer-order) | A host needs one component slot per workspace. Measure whether checking for duplicate dependencies before falling back beats reserving a second slot, including the cost on ordinary requests. |
 | [Baseline discovery restart](done/benchmark-signal-evidence.md#trb-benchmark-086---baseline-publication-storage) | A world edit between enumeration and capture causes a second seed pass. Count repeated seed probes before changing restart timing. |
 | [Cold Flow starts #068](#trb-benchmark-068---cold-flow-crowd-starts) | A bounded way to overlap endpoint checks with search can preserve early answers, submission order and competition for the last lease. Compare the 65-ticket and 1,008-ticket crowds against host pacing. |
 | [Joining nearby A* routes](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route) | A bounded join preserves cold failures, ties, dependencies and work charges on hits and misses. Revisit [tail storage](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#why-keep-flat-points) only if long unsimplified routes dominate retained bytes. |
@@ -72,6 +55,18 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-081"></a>
+
+### TRB-Benchmark-081 - Repeatable full-crowd baselines
+
+**Resolved 2027-01-01 (medium, `d1f67b1a` plus capture).** The
+[whole-crowd command](../benchmarking.md#whole-crowd-replays) reproduced
+38 trip cases across Release and Lean. [Evidence and replay hashes](done/benchmark-signal-evidence.md#crowd-baselines)
+cover starts, arrivals, steering, edits, sparse transfer order, identical
+orders and memory. Flow/500 still exceeds 2 ms under [#005](#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing).
+Reopen #081 if the same revision diverges or a recurring workload lacks
+a reproducible control.
 
 <a id="trb-benchmark-086"></a>
 
@@ -971,7 +966,7 @@ two-world handoff memory budget.
 
 ### TRB-Benchmark-005 - Guided frames spend most time in long blocked segment tracing
 
-Closed by maintainer decision. Flow/500 reached a 4.39 ms median and 5.01 ms P95. The original 2 ms navigation allowance remains unmet. Reopen on a representative budget miss or a matched regression.
+Closed by maintainer decision. Flow/500 reached a 4.39 ms median and 5.01 ms P95. The [2027 refresh](done/benchmark-signal-evidence.md#the-historical-2-ms-allowance) measured 3.74 / 4.42 ms on a different runtime. The original 2 ms navigation allowance remains unmet. Reopen on a representative budget miss or a matched regression.
 [Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
 
 ### TRB-Benchmark-004 - Tiny cold Flow protocol has an iteration-position excursion

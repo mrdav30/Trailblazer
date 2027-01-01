@@ -4,6 +4,82 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-202 - Baseline search replay
+
+**Incident.** On 2027-01-01 at 19:00:12.1273493 UTC, the Windows x64
+Release [search buffer control](benchmark-signal-evidence.md#search-buffer-timings)
+at N = 900 stopped after `coldsetup`, `firstA` and `firstF`. Application
+record 181849 (.NET Runtime event 1026, PID 4720, CoreCLR 10.0.1626.57010)
+reported an unhandled `System.AccessViolationException`. Its entire
+stack was `System.Runtime.EH.DispatchEx` and
+`FixedMathSharp.Fixed64.GetUnitIntervalRatio128(UInt64, UInt64, UInt64, UInt64)`.
+No dump, native instruction, iteration or operands survived. Exclude this
+launch from timings. Six subsequent long pairs completed during #085.
+
+**Frozen inputs.** The `01f50a9b` control used the unchanged `debba18f`
+runtime with FixedMathSharp `3c2ec5cb` and GridForge `cfb494fb`. All ten
+DLL hashes matched the original manifest. The host was a disposable
+consumer. Its source, project, binaries, symbols, manifest and failed
+output are preserved locally under `F:/trb202-01f50a9b/frozen`.
+Key SHA-256 values follow.
+
+| DLL | SHA-256 |
+| --- | --- |
+| Trailblazer.Benchmarks | `55E41B50F2452F5279E2DAF21E4D75487DC66803D5A44734442B3F3BA87E18AB` |
+| Trailblazer | `FD1A55EF5C69D48623ECAF8A3475722CBFB134725F3657A239DE7C3EE38139B2` |
+| GridForge | `E3DC6332A18EA27123873296CD220CE2C646AE670337CFE43DB213B09F9A6CCE` |
+| FixedMathSharp | `5877E483E4F245A478D32FC4E80B5BFE4A3BF204A35F55FC9C819220DC89DA90` |
+
+**Fresh processes.** Run `dotnet Trailblazer.Benchmarks.dll 900` from
+the frozen `before` directory with the linked settings. For the second
+runtime, place `--fx-version 10.0.10` before the DLL name. We validated
+the x64 CDB capture with a separate null field read. CDB saved a
+first-chance `0xC0000005` dump before the managed catch. Reopening it
+confirmed a read at address 8.
+
+| Release input | .NET runtime | CDB | Plain |
+| --- | --- | ---: | ---: |
+| Original process files | 10.0.16 | 21 | 6 |
+| Same files | 10.0.10 | 10 | 0 |
+| Archived #085 build | 10.0.16 | 10 | 0 |
+| Original with only Trailblazer DLL and symbols from #085 | 10.0.16 | 6 | 0 |
+
+All 53 launches completed all seven rows, including 90,000 cached pairs
+at 0 B on the calling thread. Every request succeeded at cost 40.
+CDB saw no first-chance access violation or unhandled CLR exception
+in the 47 monitored replays. Both runtimes used the same machine.
+
+**Where to look on recurrence.** After printing `firstF`, the probe
+builds and primes a second world before timing the cached pairs.
+It prints `warm` only after all of those steps finish. In a separate
+instrumented baseline, A* simplification traced cell intervals through GridForge
+and `FixedSegment2d.TryGetUniqueIntersection`. Uncached A* requests
+averaged 240 calls to the reported scalar helper. Between `firstF` and
+`warm`, only the 16 serial rebuilds and ten parallel A* rebuilds
+reached it (6,240 calls). Neither Flow nor cached pairs did.
+
+For the full replay, check each quotient by shifting the unsigned
+numerator left 32 bits, dividing with `BigInteger.DivRem` and rounding
+to nearest, ties to even. All 438,480 results matched. The 41 distinct
+ratios were the 40 face crossings `(2j + 1) / 80` for j = 0…39 and
+the midpoint `1/2`. Reducing `MaxSimplificationRays` from 64 to zero
+removed all calls and preserved cost 40.
+
+A separate host repeated the 16 serial pairs and ten parallel requests
+per lane 1,000 times under CDB on each unmodified build.
+Both pools returned to zero active leases and leased bytes after every
+block. All 532 focused ray and surface A* tests passed in both Release
+and ReleaseLean on the #085 build.
+
+**Closed as unreproduced.** The original fault location remains unknown.
+No evidence links this failure to
+[Gravitas #215–217](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/issue-tracker.md#grv-issue-217).
+Reopen #202 if it recurs once, a result differs or a lease remains charged.
+Apply [#119’s capture procedure](#reopening-and-recurrence-capture)
+to the direct `dotnet` process.
+Save the faulting instruction, registers, native and managed stacks,
+phase, lane, iteration and four raw operand words before assigning ownership.
+
 ### TRB-Issue-193 - Unit hex portals confine walkers to one axis
 
 **Reproduction.** Observed on `e7d34911` and during

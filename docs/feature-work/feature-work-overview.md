@@ -24,11 +24,10 @@ instead of burying it in notes.
 
 Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Investigate the [baseline replay failure](issue-tracker.md#trb-issue-202---baseline-search-replay-exited-before-timing-completed).
-2. Review [default search capacity](benchmark-signal-hardening-backlog.md#trb-benchmark-087),
+1. Review [default search capacity](benchmark-signal-hardening-backlog.md#trb-benchmark-087),
    reduce [map publication storage](benchmark-signal-hardening-backlog.md#trb-benchmark-086),
    then refresh the [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
-3. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+2. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
    Test ordinary rallies and pursuit before deciding whether to reserve distinct places.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)

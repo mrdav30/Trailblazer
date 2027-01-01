@@ -24,21 +24,6 @@ correctness defects.
 
 Follow the [work order](feature-work-overview.md#active-coordination).
 
-<a id="trb-benchmark-085"></a>
-
-### TRB-Benchmark-085 - Reserve ray buffers once per concurrent search
-
-**High · Awaiting timing decision.** [Both profiles](done/benchmark-signal-evidence.md#trb-benchmark-085---shared-search-ray-buffers)
-saved 21,631,392 B per default world versus `01f50a9b`. A* and Flow
-take their admitted slots from opposite ends. Limits, dependency
-evidence, continuations and the immediate workspace remain independent.
-The 1,300-reader wave still finished on frame 30. Decide whether to
-accept the slower [second creation](done/benchmark-signal-evidence.md#search-buffer-timings)
-and revisit it in [#087](#trb-benchmark-087). Recheck if admission
-ever allows noncontiguous slots, overlapping batches in one lane or
-retaining trace output across a release. See the separate
-[baseline incident](issue-tracker.md#trb-issue-202---baseline-search-replay-exited-before-timing-completed).
-
 <a id="trb-benchmark-087"></a>
 
 ### TRB-Benchmark-087 - Size default slots for public acquisitions
@@ -115,6 +100,22 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-085"></a>
+
+### TRB-Benchmark-085 - Reserve ray buffers once per concurrent search
+
+**Resolved 2027-01-01 (high, `305b51f8`).** [Both profiles](done/benchmark-signal-evidence.md#trb-benchmark-085---shared-search-ray-buffers)
+saved 21,631,392 B per default world versus `01f50a9b`. A* and Flow
+take their admitted slots from opposite ends. Limits, dependency
+evidence, continuations and the immediate workspace remain independent.
+The 1,300-reader wave still finished on frame 30. The [second creation](done/benchmark-signal-evidence.md#search-buffer-timings)
+rose from 2.80 to 9.28 ms. We accepted that cost for the memory
+savings and 8.7% fewer cycles across three creations. Revisit replacement
+timing in [#087](#trb-benchmark-087). Recheck exclusivity if admission
+ever allows noncontiguous slots, overlapping batches in one lane or
+retaining trace output across a release. See the separate
+[baseline incident](issue-tracker.md#trb-issue-202---baseline-search-replay-exited-before-timing-completed).
 
 <a id="trb-benchmark-080"></a>
 

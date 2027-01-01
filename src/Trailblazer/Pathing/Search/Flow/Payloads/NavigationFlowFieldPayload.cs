@@ -77,7 +77,7 @@ internal sealed class NavigationFlowFieldPayload
         CompositionReadSequence = worldChangeSequence ?? compositionReadSequence;
     }
 
-    internal NavigationFlowFieldPayloadKey Key { get; }
+    internal readonly NavigationFlowFieldPayloadKey Key;
     /// <summary>First immutable block. Read logical ordinals through <see cref="GetNode"/>.</summary>
     internal NavigationFlowFieldNode[] Nodes { get; }
     internal int NodeCount => AddressLookupOrdinals.Length;

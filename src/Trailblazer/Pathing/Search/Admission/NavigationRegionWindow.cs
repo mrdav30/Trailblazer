@@ -19,7 +19,12 @@ internal sealed class NavigationRegionWindow
     internal void EndAdmission()
     {
         if (Selected is { HasGoals: false })
+        {
             Selected.Reset();
+            // A cancelled or ineligible scan must not hide the last complete one.
+            if (_second != null)
+                (_first, _second) = (_second, _first);
+        }
         Selected = null;
     }
 
@@ -30,8 +35,13 @@ internal sealed class NavigationRegionWindow
 
         // Keep the most recent destination and recycle the older buffer
         // on a miss. Alternating orders need no extra queue traversal.
-        if (_first.HasGoals && !_first.Matches(query))
+        if (_first.HasGoals)
         {
+            if (_first.Matches(query))
+            {
+                Selected = _first;
+                return;
+            }
             _second ??= new NavigationRegionProof();
             (_first, _second) = (_second, _first);
         }

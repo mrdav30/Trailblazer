@@ -59,7 +59,7 @@ public class NavigationGuideRequest : IDisposable
     internal NavigationGuideScheduler? Owner { get; set; }
     internal NavigationGuideRequest? Previous { get; set; }
     internal NavigationGuideRequest? Next { get; set; }
-    internal PathQuery Query { get; set; }
+    internal PathQuery Query;
     internal NavigationFlowAdmissionProof? FlowProof { get; set; }
     internal ulong WorldChangeSequence { get; set; }
     internal NavigationGuideRequestPhase Phase { get; set; }

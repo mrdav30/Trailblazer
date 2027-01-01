@@ -916,6 +916,57 @@ public sealed partial class NavigationGuideSchedulingTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void BatchPublicationPreservesInputIdentityAfterCallerReusesStorage(PathAlgorithm algorithm)
+    {
+        using var context = CreateRegionWorld(algorithm, out var road);
+        var outside = FromCell(road, -61);
+        var unreachable = new PathQuery(road.Start, outside.Start, road.Agent, road.AreaPolicy,
+            road.Traversal, algorithm, road.Budget, false);
+        // Sort order is 1, 2, 0. Publish the tie one at a time in original input order.
+        PathQueryBatchItem[] items = [new(30, road), new(10, outside), new(10, unreachable)];
+        var batch = new PathQueryBatch(items, items.Length);
+        if (algorithm == PathAlgorithm.AStar)
+        {
+            var gate = context.Pathing.NavigationAStarAdmissionGate;
+            Assert.Equal(NavigationAStarQueryStatus.Pending, gate.Begin(batch, out var work));
+            using (work)
+            {
+                System.Array.Clear(items);
+                work.AdvanceAdmission(8192, 32);
+                Assert.Equal(1, work.PublishReadyPrefix(1));
+                Assert.Equal(NavigationAStarQueryStatus.InvalidStart, work.GetStatus(1));
+                Assert.Equal(NavigationAStarQueryStatus.Pending, work.GetStatus(2));
+                Assert.Equal(1, work.PublishReadyPrefix(1));
+                Assert.Equal(NavigationAStarQueryStatus.InvalidEnd, work.GetStatus(2));
+                Assert.Equal(NavigationAStarQueryStatus.Pending, work.GetStatus(0));
+            }
+        }
+        else
+        {
+            var gate = context.Pathing.NavigationFlowAdmissionGate;
+            Assert.Equal(NavigationFlowQueryStatus.Pending, gate.Begin(batch, out var work));
+            using (work)
+            {
+                System.Array.Clear(items);
+                work.AdvanceAdmission(8192, 32);
+                Assert.Equal(1, work.PublishReadyPrefix(1));
+                Assert.Equal(NavigationFlowQueryStatus.InvalidStart, work.GetStatus(1));
+                Assert.Equal(NavigationFlowQueryStatus.Pending, work.GetStatus(2));
+                Assert.Equal(1, work.PublishReadyPrefix(1));
+                Assert.Equal(NavigationFlowQueryStatus.InvalidEnd, work.GetStatus(2));
+                Assert.Equal(NavigationFlowQueryStatus.Pending, work.GetStatus(0));
+            }
+        }
+
+        // A subsequent single order must not inherit the previous rank for input zero.
+        using (var next = AcquireRegion(context, road, true))
+            Assert.Equal((Fixed64)3, next.Cost);
+        AssertDrained(context);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void BatchAdmission_ShouldNotRefillCandidatesForTheNextMember(PathAlgorithm algorithm)
     {
         using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query);

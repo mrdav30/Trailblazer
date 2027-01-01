@@ -171,7 +171,7 @@ public sealed class NavigationTransitionGuideTests
             TraversalMedium.Gas,
             TraversalMedia.Gas);
 
-        solid.Should().NotBe(gas);
+        solid.Equals(gas).Should().BeFalse();
         solid.GetHashCode().Should().NotBe(gas.GetHashCode());
     }
 

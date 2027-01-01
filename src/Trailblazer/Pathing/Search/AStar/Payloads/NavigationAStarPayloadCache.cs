@@ -296,7 +296,7 @@ internal sealed partial class NavigationAStarPayloadCache
     }
 
     internal bool TryCheckoutReserved(
-        NavigationAStarPayloadKey key,
+        in NavigationAStarPayloadKey key,
         NavigationWorldGraph graph,
         ref NavigationAStarPayloadReservation reservation,
         out NavigationAStarPayloadLease lease)
@@ -403,7 +403,7 @@ internal sealed partial class NavigationAStarPayloadCache
 
     internal NavigationAStarQueryStatus TryCheckoutShared(
         NavigationWorldGraphStore store, NavigationWorldGraph expectedGraph,
-        NavigationAStarPayloadKey key, NavigationCohortSource source,
+        in NavigationAStarPayloadKey key, NavigationCohortSource source,
         GraphDependencyStamp? endpointProof, out NavigationAStarPayloadLease? lease,
         long reservedEndpointProofBytes = 0, bool preserveSourceProof = false, bool transferIfProofFull = false)
     {
@@ -413,7 +413,7 @@ internal sealed partial class NavigationAStarPayloadCache
             NavigationAStarPayloadLease? pin = source.AStar;
             CacheEntry? entry = pin?.Generation == source.AStarGeneration
                 ? pin!.GetOwnedEntry(this) : null;
-            if (entry == null || !entry.Payload.Key.Equals(key))
+            if (entry == null || !entry.Payload.Key.Matches(key))
                 return NavigationAStarQueryStatus.Pending;
             if (preserveSourceProof) endpointProof = source.AStar!.EndpointProof;
             if (!expectedGraph.IsDependencyCurrent(entry.Payload.Dependencies)

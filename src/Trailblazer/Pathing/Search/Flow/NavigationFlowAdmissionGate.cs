@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using FixedMathSharp;
 using GridForge.Grids;
@@ -22,7 +23,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
     private readonly NavigationFlowFieldPayloadCache _cache;
     private readonly NavigationFlowQueryWork[] _queries;
     private readonly NavigationWorldGraphLease?[] _leases;
-    private readonly BatchDescriptor[] _descriptors;
+    private readonly NavigationBatchIndex[] _order;
     private NavigationQueryCapacityReservation _capacityReservation;
     private NavigationPayloadShortfall _shortfall;
     private ulong _generation;
@@ -74,7 +75,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
                 limits.RayWorkspaceTraceIntervalCapacity);
             _queries[i] = new NavigationFlowQueryWork(store, workspace, _cache);
         }
-        _descriptors = new BatchDescriptor[limits.MaxBatchItems];
+        _order = new NavigationBatchIndex[limits.MaxBatchItems];
     }
 
     internal NavigationFlowFieldPayloadCache PayloadCache => _cache;
@@ -162,11 +163,11 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
                 work = default;
                 return NavigationFlowQueryStatus.CapacityExceeded;
             }
-            _descriptors[0] = new BatchDescriptor(0, 0, query);
+            var item = new PathQueryBatchItem(0, query);
             if (ticket != null && !ticket.Owner!.CanReuseFlow(_cache, _queries[0].Workspace))
                 ticket = null;
             _shortfall.Controller = controller;
-            return BeginCore(1, out work, scheduled, sharedSource, ticket);
+            return BeginCore(MemoryMarshal.CreateReadOnlySpan(ref item, 1), out work, scheduled, sharedSource, ticket);
         }
     }
 
@@ -181,13 +182,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
                 work = default;
                 return NavigationFlowQueryStatus.CapacityExceeded;
             }
-            for (int i = 0; i < batch.Count; i++)
-            {
-                PathQueryBatchItem item = batch.Items[i];
-                _descriptors[i] = new BatchDescriptor(item.StableOrdinal, i, item.Query);
-            }
-            Array.Sort(_descriptors, 0, batch.Count);
-            return BeginCore(batch.Count, out work);
+            return BeginCore(batch.Items.AsSpan(0, batch.Count), out work);
         }
     }
 
@@ -234,11 +229,13 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         <= _limits.MaxBatchDescriptorBytes;
 
     private NavigationFlowQueryStatus BeginCore(
-        int count,
+        ReadOnlySpan<PathQueryBatchItem> items,
         out NavigationFlowBatchWork work,
         bool scheduled = false,
         NavigationCohortSource? sharedSource = null, NavigationGuideRequest? ticket = null)
     {
+        int count = items.Length;
+        NavigationBatchIndex.Prepare(_order, items);
         int candidateCount = _coordinator.TryReservePrefix(
             PathAlgorithm.FlowField,
             Math.Min(count, _queries.Length),
@@ -247,9 +244,8 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         _capacityReservation = _coordinator.Trim(_capacityReservation, leased);
         for (int i = 0; i < leased; i++)
         {
-            _descriptors[i].SlotIndex = i;
             NavigationPayloadShortfall.ValidateProof(_shortfall.Controller ?? ticket, _leases[i]!, _cache.World);
-            _queries[i].Begin(_descriptors[i].Query, _leases[i]!, scheduled, sharedSource, ticket);
+            _queries[i].Begin(items[_order[i].InputIndex].Query, _leases[i]!, scheduled, sharedSource, ticket);
             _leases[i] = null;
         }
         _generation = unchecked(_generation + 1UL);
@@ -263,17 +259,8 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         return NavigationFlowQueryStatus.Pending;
     }
 
-    private BatchDescriptor GetDescriptor(int inputIndex)
-    {
-        ChronicleGuard.ThrowIfArgumentOutOfRange(
-            inputIndex < 0 || inputIndex >= _activeCount,
-            inputIndex,
-            nameof(inputIndex));
-        int descriptorOrdinal = 0;
-        while (_descriptors[descriptorOrdinal].InputIndex != inputIndex)
-            descriptorOrdinal++;
-        return _descriptors[descriptorOrdinal];
-    }
+    private int GetSlot(int inputIndex) =>
+        NavigationBatchIndex.GetSlot(_order, inputIndex, _activeCount, _activeAdmittedCount);
 
     internal long GetBlockedReservation(NavigationFlowBatchWork work)
     {
@@ -309,10 +296,10 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
-            if (descriptor.SlotIndex < 0)
+            int slot = GetSlot(inputIndex);
+            if (slot < 0)
                 return NavigationFlowQueryStatus.CapacityExceeded;
-            NavigationFlowQueryWork query = _queries[descriptor.SlotIndex];
+            NavigationFlowQueryWork query = _queries[slot];
             lock (query)
                 return query.Status;
         }
@@ -325,9 +312,9 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
-            return descriptor.SlotIndex < 0
-                || _queries[descriptor.SlotIndex].IsReadyToPublish;
+            int slot = GetSlot(inputIndex);
+            return slot < 0
+                || _queries[slot].IsReadyToPublish;
         }
     }
 
@@ -377,7 +364,6 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
     internal NavigationFlowQueryStatus AdvanceSearch(
         NavigationFlowBatchWork work, int inputIndex, ref NavigationAcquisitionSlice remaining)
     {
-        BatchDescriptor descriptor;
         NavigationFlowQueryWork query;
         lock (_sync)
         {
@@ -385,10 +371,10 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
             ChronicleGuard.ThrowIfTrue(
                 _nextAdmission < _activeAdmittedCount,
                 message: "The flow batch has not completed its sequential preparation barrier.");
-            descriptor = GetDescriptor(inputIndex);
-            if (descriptor.SlotIndex < 0)
+            int slot = GetSlot(inputIndex);
+            if (slot < 0)
                 return NavigationFlowQueryStatus.CapacityExceeded;
-            query = _queries[descriptor.SlotIndex];
+            query = _queries[slot];
             Monitor.Enter(query);
         }
         try
@@ -439,11 +425,11 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
+            int slot = GetSlot(inputIndex);
             ChronicleGuard.ThrowIfTrue(
-                descriptor.SlotIndex < 0,
+                slot < 0,
                 message: "The flow query was not admitted.");
-            return _queries[descriptor.SlotIndex].TakeResult();
+            return _queries[slot].TakeResult();
         }
     }
 
@@ -461,8 +447,6 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
             _coordinator.Release(_capacityReservation);
             _capacityReservation = default;
             _shortfall = default;
-            if (_activeCount > 0)
-                Array.Clear(_descriptors, 0, _activeCount);
             _active = false;
             _activeGeneration = 0;
             _activeCount = 0;
@@ -476,10 +460,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
     {
         int previousCount = _activeAdmittedCount;
         for (int i = firstRejected; i < previousCount; i++)
-        {
             _queries[i].Dispose();
-            _descriptors[i].SlotIndex = -1;
-        }
         _activeAdmittedCount = firstRejected;
         _nextAdmission = firstRejected;
         _capacityReservation = _coordinator.Trim(
@@ -497,28 +478,4 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         _active
         && work.IsOwnedBy(this)
         && work.Generation == _activeGeneration;
-
-    private struct BatchDescriptor : IComparable<BatchDescriptor>
-    {
-        internal BatchDescriptor(long stableOrdinal, int inputIndex, PathQuery query)
-        {
-            StableOrdinal = stableOrdinal;
-            InputIndex = inputIndex;
-            Query = query;
-            SlotIndex = -1;
-        }
-
-        internal long StableOrdinal;
-        internal int InputIndex;
-        internal PathQuery Query;
-        internal int SlotIndex;
-
-        public readonly int CompareTo(BatchDescriptor other)
-        {
-            int ordinalComparison = StableOrdinal.CompareTo(other.StableOrdinal);
-            return ordinalComparison != 0
-                ? ordinalComparison
-                : InputIndex.CompareTo(other.InputIndex);
-        }
-    }
 }

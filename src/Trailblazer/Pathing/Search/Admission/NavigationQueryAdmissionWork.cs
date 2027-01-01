@@ -17,7 +17,8 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
     {
         ResolvePolicy = 0,
         ResolveStart = 1,
-        ResolveEnd = 2
+        ResolveEnd = 2,
+        ReplayRegion = 3
     }
 
     private readonly NavigationEndpointWorkspace _workspace;
@@ -165,10 +166,12 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                     _stage == Stage.ResolveStart
                         ? NavigationEndpointRole.Start
                         : NavigationEndpointRole.Destination);
-                if (_stage == Stage.ResolveEnd && region != null)
-                    _endpointWork.BeginRegion(region, ref lookupRemaining);
+                if (_stage == Stage.ResolveEnd && region != null && _endpointWork.BeginRegion(region))
+                    _stage = Stage.ReplayRegion;
                 _endpointActive = true;
             }
+            if (_stage == Stage.ReplayRegion && !_endpointWork.AdvanceReplay(ref lookupRemaining))
+                return Status;
             int lookupBefore = Meter.LookupProbes;
             int candidatesBefore = Meter.EndpointCandidates;
             NavigationEndpointResolutionStatus endpointStatus = _endpointWork.Advance(

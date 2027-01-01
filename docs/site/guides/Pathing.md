@@ -420,9 +420,12 @@ enough budget to scan the region on its own, even on a cache hit.
 
 Publication or a change in the underlying world discards the scans.
 Existing guides follow their own [validity rules](#status-and-staleness).
-Large or partially mapped regions and tight frame allowances can require
-another scan. Reuse can make several results ready together. Collect
-them promptly and measure the busiest frame as well as the last wait.
+Large or partially mapped regions can require another scan. The first
+walker also needs enough lookup credits left in one frame to save the
+scan. Once saved, other walkers can copy the goals over several frames.
+Cancelling a different order mid-scan leaves the completed scan available
+to the rest of the queue. Collect results promptly. Several can become
+ready together.
 
 ### Ordering, capacity and latency
 
@@ -821,16 +824,23 @@ spatial results. A spatial scan can pause before its next candidate or
 finish checking empty hex addresses after its last one. Neither pause
 alone exhausts a query budget.
 
-Lower the frame allowance to spread the work and measure the busiest
-frames as well as the last start. Walkers that start together can also
-spend more time avoiding each other.
-
 `OperationStepLimit` (default 96) separately caps admission offers, capacity
 probes, FIFO inspection and activation, cohort formation, follower admission
 and checkout, search and publication
 operations, including cache-hit completion. Scanning retains its place across
-frames; completed, unclaimed tickets cannot force an endless prefix rescan. A
+frames. Completed, unclaimed tickets cannot force an endless prefix rescan. A
 pending operation with no counted or phase progress yields until the next frame.
+
+If many guides are already cached and walkers still start in bursts,
+try lowering `operationStepLimit` from 96 to 48 with the same orders.
+If shared spatial goals account for most of the work, try reducing
+`lookupStepLimit` separately. It also affects searches and can prevent
+a scan from being saved if you set it too low. Check when
+the first and last walkers move, and put an unrelated order behind
+the crowd to see how long it waits. The scheduler can spend a whole
+frame grouping compatible requests. Matching the limit to the crowd
+size can delay the first guide even when a smaller limit starts work
+sooner.
 
 For example, one A* search can spend the entire edge allowance in one
 operation. A second attempt finds no edges left and yields. Raising the

@@ -87,10 +87,13 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
-    [InlineData(2, 64, 5)]
-    [InlineData(3, 8, 5)]
-    [InlineData(3, 64, 1)]
-    public void SharedRegionPreflightsAllCopiesBeforeChangingReader(int pages, int lookups, int candidates)
+    [InlineData(2, 64, 5, false)]
+    [InlineData(3, 8, 1, false)]
+    [InlineData(3, 6, 1, false)]
+    [InlineData(3, 6, 1, true)]
+    [InlineData(3, 10, 1, false)]
+    [InlineData(3, 64, 1, false)]
+    public void SharedRegionPreflightsCapacityAndResumesCopies(int pages, int lookups, int candidates, bool publish)
     {
         using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road);
         var store = context.Pathing.NavigationGraphStore;
@@ -105,13 +108,34 @@ public sealed partial class NavigationGuideSchedulingTests
             window.Select(query, 2);
             var slice = new NavigationAcquisitionSlice(i == 0 ? 64 : lookups, 8);
             admission.Advance(ref slice, window.Selected);
-            if (admission.Status == NavigationQueryAdmissionStatus.Pending)
-                admission.Advance(64, 8);
+            if (i == 1 && lookups < 64)
+            {
+                Assert.Equal(NavigationQueryAdmissionStatus.Pending, admission.Status);
+                int spent = lookups - slice.LookupRemaining;
+                if (publish)
+                {
+                    RegionEdit(context, "far", NavigationCellOverlayOperation.Suppress(default));
+                    window.CheckPublication(context);
+                }
+                slice = new NavigationAcquisitionSlice(64, 8);
+                admission.Advance(ref slice, window.Selected);
+                if (publish)
+                {
+                    Assert.Equal(NavigationQueryAdmissionStatus.Stale, admission.Status);
+                    Assert.Equal(0, store.ActiveLeaseCount);
+                    return;
+                }
+                // Charge each of the four goals, two pages and one component once.
+                Assert.Equal(admission.Meter.LookupProbes + 7, spent + 64 - slice.LookupRemaining);
+            }
             Assert.Equal(NavigationQueryAdmissionStatus.Success, admission.Status);
             using var result = admission.Result;
             // The reader already touched page zero. A conservative miss still
             // fits two pages after normal first-touch deduplication.
             Assert.Equal(i == 0 ? 5 : candidates, admission.Meter.EndpointCandidates);
+            Assert.Equal(4, result.Goals.Count);
+            for (int goal = 0; goal < result.Goals.Count; goal++)
+                Assert.Equal(new NavigationCellAddress("road", new VoxelIndex(63 + goal, 0, 0)), result.Goals[goal].Address);
             Assert.Equal(2, workspace.PageCount);
             Assert.Equal(1, workspace.ComponentCount);
             admission.Dispose();
@@ -343,6 +367,81 @@ public sealed partial class NavigationGuideSchedulingTests
         Assert.Equal(Fixed64.Two, c.Cost);
         Assert.Equal((Fixed64)3, d.Cost);
         Assert.Equal(4 + 4 + 3, Diagnostics(context, wide.Algorithm).EndpointCandidates);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void SharedRegionSurvivesAnExactOrderAndAnotherWorldsQueue(PathAlgorithm algorithm)
+    {
+        var pacing = new NavigationSchedulingSettings(operationStepLimit: 1);
+        using var context = CreateRegionWorld(algorithm, out var road, pacing: pacing);
+        using var other = CreateRegionWorld(algorithm, out var sameRoad, pacing: pacing);
+        var exact = new PathQuery(road.Start, road.End, road.Agent, road.AreaPolicy, road.Traversal,
+            algorithm, road.Budget, false);
+        using var first = Schedule(context, road);
+        using var middle = Schedule(context, exact);
+        using var last = Schedule(context, FromCell(road, 1));
+        using (var leader = TakeRegion(context, first))
+            Assert.Equal((Fixed64)3, leader.Cost);
+        Assert.Equal(NavigationGuideStatus.Pending, middle.Status);
+
+        // Identical map IDs and orders. This world must build and drain its own window.
+        using var left = Schedule(other, sameRoad);
+        using var right = Schedule(other, FromCell(sameRoad, 6));
+        using (var a = TakeRegion(other, left))
+        using (var b = TakeRegion(other, right))
+        {
+            Assert.Equal((Fixed64)3, a.Cost);
+            Assert.Equal(Fixed64.Zero, b.Cost);
+        }
+        Assert.Equal(6, Diagnostics(other, algorithm).EndpointCandidates);
+        AssertDrained(other);
+
+        using (var precise = TakeRegion(context, middle))
+            Assert.Equal((Fixed64)5, precise.Cost);
+        Assert.Equal(NavigationGuideStatus.Pending, last.Status);
+        using (var follower = TakeRegion(context, last))
+            Assert.Equal(Fixed64.Two, follower.Cost);
+        Assert.Equal(6 + 2, Diagnostics(context, algorithm).EndpointCandidates);
+        AssertDrained(context);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void InterruptedRadiusKeepsOnlyACurrentCompletedScan(PathAlgorithm algorithm, bool publish)
+    {
+        using var context = CreateRegionWorld(algorithm, out var wide,
+            pacing: new NavigationSchedulingSettings(endpointCandidateStepLimit: 1, operationStepLimit: 1));
+        var narrow = new PathQuery(wide.Start, wide.End, wide.Agent, wide.AreaPolicy, wide.Traversal,
+            algorithm, wide.Budget, false, arrivalRadius: Fixed64.One);
+        using var first = Schedule(context, wide);
+        using var interrupted = Schedule(context, narrow);
+        using var last = Schedule(context, FromCell(wide, 1));
+        using (var leader = TakeRegion(context, first))
+            Assert.Equal((Fixed64)3, leader.Cost);
+        for (int i = 0; i < 64 && interrupted.Phase != NavigationGuideRequestPhase.Admission; i++)
+            context.Simulate();
+        context.Simulate();
+        context.Simulate();
+        Assert.Equal(NavigationGuideRequestPhase.Admission, interrupted.Phase);
+        if (publish)
+        {
+            RegionEdit(context, "far", NavigationCellOverlayOperation.Suppress(default));
+            for (int i = 0; i < 64 && interrupted.Status == NavigationGuideStatus.Pending; i++)
+                context.Simulate();
+            Assert.Equal(NavigationGuideStatus.Stale, interrupted.Status);
+        }
+        interrupted.Dispose();
+        long before = Diagnostics(context, algorithm).EndpointCandidates;
+        using (var follower = TakeRegion(context, last))
+            Assert.Equal(Fixed64.Two, follower.Cost);
+        // Cancellation leaves the wide scan intact. Publication invalidates both buffers.
+        Assert.Equal(publish ? 5 : 1, Diagnostics(context, algorithm).EndpointCandidates - before);
+        AssertDrained(context);
     }
 
     [Theory]

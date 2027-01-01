@@ -134,8 +134,10 @@ public readonly struct PathQuery : IEquatable<PathQuery>
         ArrivalRadius);
 
     /// <inheritdoc/>
-    public bool Equals(PathQuery other) =>
-        Start == other.Start && Budget == other.Budget && MatchesDestination(other);
+    public bool Equals(PathQuery other) => Matches(other);
+
+    internal bool Matches(in PathQuery other, bool requireStart = true) =>
+        (!requireStart || Start == other.Start) && Budget == other.Budget && MatchesDestination(other);
 
     internal bool MatchesDestination(in PathQuery other) =>
         End == other.End

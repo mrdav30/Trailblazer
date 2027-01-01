@@ -21,7 +21,7 @@ internal sealed partial class NavigationAStarPayloadCache
 
         internal NavigationAStarPayload Payload { get; }
 
-        public bool Matches(in NavigationAStarPayloadKey key) => Payload.Key.Equals(key);
+        public bool Matches(in NavigationAStarPayloadKey key) => Payload.Key.Matches(key);
 
         internal int LeaseCount { get; set; }
 

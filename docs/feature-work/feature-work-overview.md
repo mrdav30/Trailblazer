@@ -24,8 +24,8 @@ instead of burying it in notes.
 
 Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Continue [Deterministic Goal-Region Acquisition and Reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d4--bound-the-work-in-a-busy-frame).
-   Measure busy frames and mixed queues before changing scheduler defaults.
+1. Finish [Deterministic Goal-Region Acquisition and Reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1).
+   Review D4 reader peaks, then check first movement, arrivals and spacing.
 2. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
    with GridForge, then refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
    and [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).

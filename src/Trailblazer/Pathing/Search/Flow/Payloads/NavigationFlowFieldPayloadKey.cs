@@ -50,7 +50,9 @@ internal readonly struct NavigationFlowFieldPayloadKey :
     internal bool HasGoalRegion => _arrivalRadius > Fixed64.Zero;
     internal Fixed64 ArrivalRadius => _arrivalRadius;
 
-    public bool Equals(NavigationFlowFieldPayloadKey other) =>
+    public bool Equals(NavigationFlowFieldPayloadKey other) => Matches(other);
+
+    internal bool Matches(in NavigationFlowFieldPayloadKey other) =>
         Destination == other.Destination
         && DestinationAddress == other.DestinationAddress
         && StartMedium == other.StartMedium

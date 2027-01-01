@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using FixedMathSharp;
 using GridForge.Grids;
@@ -23,7 +24,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     private readonly NavigationAStarQueryWork[] _queries;
     private readonly NavigationWorldGraphLease?[] _leases;
     private readonly NavigationAStarPayloadReservation[] _reservations;
-    private readonly BatchDescriptor[] _descriptors;
+    private readonly NavigationBatchIndex[] _order;
     private ulong _generation;
     private ulong _activeGeneration;
     private NavigationQueryCapacityReservation _capacityReservation;
@@ -74,7 +75,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 guidePointCapacity: limits.AStarWorkspaceGuidePointCapacity);
             _queries[i] = new NavigationAStarQueryWork(world, store, workspace, _cache);
         }
-        _descriptors = new BatchDescriptor[limits.MaxBatchItems];
+        _order = new NavigationBatchIndex[limits.MaxBatchItems];
     }
 
     internal NavigationAStarPayloadCache PayloadCache => _cache;
@@ -133,8 +134,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 work = default;
                 return NavigationAStarQueryStatus.CapacityExceeded;
             }
-            _descriptors[0] = new BatchDescriptor(0, 0, query);
-            return BeginCore(1, out work, sharedSource, controller);
+            var item = new PathQueryBatchItem(0, query);
+            return BeginCore(MemoryMarshal.CreateReadOnlySpan(ref item, 1), out work, sharedSource, controller);
         }
     }
 
@@ -149,13 +150,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 work = default;
                 return NavigationAStarQueryStatus.CapacityExceeded;
             }
-            for (int i = 0; i < batch.Count; i++)
-            {
-                PathQueryBatchItem item = batch.Items[i];
-                _descriptors[i] = new BatchDescriptor(item.StableOrdinal, i, item.Query);
-            }
-            Array.Sort(_descriptors, 0, batch.Count);
-            return BeginCore(batch.Count, out work);
+            return BeginCore(batch.Items.AsSpan(0, batch.Count), out work);
         }
     }
 
@@ -204,10 +199,12 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     }
 
     private NavigationAStarQueryStatus BeginCore(
-        int count,
+        ReadOnlySpan<PathQueryBatchItem> items,
         out NavigationAStarBatchWork work,
         NavigationCohortSource? sharedSource = null, NavigationGuideRequest? controller = null)
     {
+        int count = items.Length;
+        NavigationBatchIndex.Prepare(_order, items);
         int candidateCount = _coordinator.TryReservePrefix(
             PathAlgorithm.AStar,
             Math.Min(count, _queries.Length),
@@ -219,7 +216,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         int admitted = 0;
         for (; admitted < leased; admitted++)
         {
-            PathQuery query = _descriptors[admitted].Query;
+            PathQuery query = items[_order[admitted].InputIndex].Query;
             long maximumBytes = Math.Min(
                 NavigationAStarPayload.GetMaximumRetainedBytes(
                     _limits.AStarWorkspaceGuidePointCapacity,
@@ -247,9 +244,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         _capacityReservation = _coordinator.Trim(_capacityReservation, admitted);
         for (int i = 0; i < admitted; i++)
         {
-            _descriptors[i].SlotIndex = i;
             _queries[i].BeginReserved(
-                _descriptors[i].Query,
+                items[_order[i].InputIndex].Query,
                 _leases[i]!,
                 ref _reservations[i], sharedSource, deferReservation: controller != null);
             _leases[i] = null;
@@ -265,17 +261,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         return NavigationAStarQueryStatus.Pending;
     }
 
-    private BatchDescriptor GetDescriptor(int inputIndex)
-    {
-        ChronicleGuard.ThrowIfArgumentOutOfRange(
-            inputIndex < 0 || inputIndex >= _activeCount,
-            inputIndex,
-            nameof(inputIndex));
-        int descriptorOrdinal = 0;
-        while (_descriptors[descriptorOrdinal].InputIndex != inputIndex)
-            descriptorOrdinal++;
-        return _descriptors[descriptorOrdinal];
-    }
+    private int GetSlot(int inputIndex) =>
+        NavigationBatchIndex.GetSlot(_order, inputIndex, _activeCount, _activeAdmittedCount);
 
     internal long GetBlockedPayloadBytes(NavigationAStarBatchWork work)
     {
@@ -311,10 +298,10 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
-            if (descriptor.SlotIndex < 0)
+            int slot = GetSlot(inputIndex);
+            if (slot < 0)
                 return NavigationAStarQueryStatus.CapacityExceeded;
-            NavigationAStarQueryWork query = _queries[descriptor.SlotIndex];
+            NavigationAStarQueryWork query = _queries[slot];
             lock (query)
                 return query.Status;
         }
@@ -327,9 +314,9 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
-            return descriptor.SlotIndex < 0
-                || _queries[descriptor.SlotIndex].IsReadyToPublish;
+            int slot = GetSlot(inputIndex);
+            return slot < 0
+                || _queries[slot].IsReadyToPublish;
         }
     }
 
@@ -374,15 +361,14 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     internal NavigationAStarQueryStatus AdvanceSearch(
         NavigationAStarBatchWork work, int inputIndex, ref NavigationAcquisitionSlice remaining)
     {
-        BatchDescriptor descriptor;
         NavigationAStarQueryWork query;
         lock (_sync)
         {
             EnsureActive(work);
-            descriptor = GetDescriptor(inputIndex);
-            if (descriptor.SlotIndex < 0)
+            int slot = GetSlot(inputIndex);
+            if (slot < 0)
                 return NavigationAStarQueryStatus.CapacityExceeded;
-            query = _queries[descriptor.SlotIndex];
+            query = _queries[slot];
             ChronicleGuard.ThrowIfTrue(
                 !query.IsPrepared,
                 message: "The query has not completed sequential admission.");
@@ -433,11 +419,11 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         lock (_sync)
         {
             EnsureActive(work);
-            BatchDescriptor descriptor = GetDescriptor(inputIndex);
+            int slot = GetSlot(inputIndex);
             ChronicleGuard.ThrowIfTrue(
-                descriptor.SlotIndex < 0,
+                slot < 0,
                 message: "The query was not admitted.");
-            return _queries[descriptor.SlotIndex].TakeResult();
+            return _queries[slot].TakeResult();
         }
     }
 
@@ -456,8 +442,6 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             _capacityReservation = default;
             _shortfall = default;
             _deferredMaximum = 0;
-            if (_activeCount > 0)
-                Array.Clear(_descriptors, 0, _activeCount);
             _active = false;
             _activeGeneration = 0;
             _activeCount = 0;
@@ -477,28 +461,4 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         _active
         && work.IsOwnedBy(this)
         && work.Generation == _activeGeneration;
-
-    private struct BatchDescriptor : IComparable<BatchDescriptor>
-    {
-        internal BatchDescriptor(long stableOrdinal, int inputIndex, PathQuery query)
-        {
-            StableOrdinal = stableOrdinal;
-            InputIndex = inputIndex;
-            Query = query;
-            SlotIndex = -1;
-        }
-
-        internal long StableOrdinal;
-        internal int InputIndex;
-        internal PathQuery Query;
-        internal int SlotIndex;
-
-        public readonly int CompareTo(BatchDescriptor other)
-        {
-            int ordinalComparison = StableOrdinal.CompareTo(other.StableOrdinal);
-            return ordinalComparison != 0
-                ? ordinalComparison
-                : InputIndex.CompareTo(other.InputIndex);
-        }
-    }
 }

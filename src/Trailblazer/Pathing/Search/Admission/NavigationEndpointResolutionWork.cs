@@ -40,7 +40,7 @@ internal sealed class NavigationEndpointResolutionWork
     private bool _missingCandidateSlot;
     private Fixed64? _arrivalRadius;
     private int _goalCount;
-    private NavigationRegionProof? _capture;
+    private NavigationRegionProof? _region;
 
     internal NavigationEndpointResolutionWork(
         GridWorld world,
@@ -125,7 +125,7 @@ internal sealed class NavigationEndpointResolutionWork
         if (_goalCount > 0)
             Array.Clear(_workspace.Goals, 0, _goalCount);
         _goalCount = 0;
-        _capture = null;
+        _region = null;
         _arrivalRadius = null;
         _graph = null!;
         _endpoint = default;
@@ -158,25 +158,44 @@ internal sealed class NavigationEndpointResolutionWork
         _endpoint.MapId != null && _media == TraversalMedia.Solid && !_mayOverlap
         && !_graph.HasClosedStructuralScope;
 
-    internal void BeginRegion(NavigationRegionProof region, ref int remaining)
+    // A replay borrows the selected buffer until the copy finishes or the request ends.
+    internal bool BeginRegion(NavigationRegionProof region)
     {
         if (!HasStableRegionScope)
-            return;
+            return false;
 
         region.CheckPublication(_graph.GraphVersion, _worldChangeSequence);
         if (!region.HasGoals)
         {
-            _capture = region;
+            _region = region;
             region.Begin(_graph.GraphVersion, _worldChangeSequence, _meter);
-            return;
+            return false;
         }
 
-        _goalCount = region.Replay(_workspace, ref remaining);
-        if (_goalCount > 0)
+        if (!region.CanReplay(_workspace))
+            return false;
+
+        _region = region;
+        return true;
+    }
+
+    internal bool AdvanceReplay(ref int remaining)
+    {
+        // Publication clears the scheduler's buffer. Never finish a partial
+        // result with evidence from a different graph.
+        if (!_region!.HasGoals)
         {
-            Result = _workspace.Goals[0];
-            _cursorComplete = true;
+            Finish(NavigationEndpointResolutionStatus.Stale);
+            return true;
         }
+
+        if (!_region.Replay(_workspace, ref remaining, ref _goalCount))
+            return false;
+
+        _region = null;
+        Result = _workspace.Goals[0];
+        _cursorComplete = true;
+        return true;
     }
 
     internal ArraySegment<NavigationResolvedEndpoint> TakeGoals(out bool canValidateRegionByPage, ref int remaining)
@@ -190,7 +209,7 @@ internal sealed class NavigationEndpointResolutionWork
         canValidateRegionByPage = !_missingCandidateSlot && HasStableRegionScope;
         var goals = new ArraySegment<NavigationResolvedEndpoint>(_workspace.Goals, 0, _goalCount);
         if (canValidateRegionByPage)
-            _capture?.Save(goals, _meter, ref remaining);
+            _region?.Save(goals, _meter, ref remaining);
         _goalCount = 0;
         return goals;
     }
@@ -385,8 +404,8 @@ internal sealed class NavigationEndpointResolutionWork
         }
         // Mirror even rejected reads and identities already seen by this
         // start. Flow's separate search recorder can grow and owns its lifetime.
-        if (_capture != null && !_capture.RecordPage(page))
-            _capture = null;
+        if (_region != null && !_region.RecordPage(page))
+            _region = null;
         bool consumedVolumeWork = false;
         bool qualified = TryQualifyCandidate(
                 node,
@@ -417,7 +436,7 @@ internal sealed class NavigationEndpointResolutionWork
                 return false;
             }
             if (_goalCount == NavigationRegionProof.MaxGoals)
-                _capture = null;
+                _region = null;
             if (!TryRecordComponents(resolved))
             {
                 Finish(NavigationEndpointResolutionStatus.CapacityExceeded);
@@ -796,8 +815,8 @@ internal sealed class NavigationEndpointResolutionWork
                 medium,
                 out NavigationSurfaceComponentKey componentKey,
                 out _);
-            if (_capture != null && !_capture.RecordComponent(componentKey))
-                _capture = null;
+            if (_region != null && !_region.RecordComponent(componentKey))
+                _region = null;
             if (!_workspace.TryRecordComponent(componentKey))
                 return false;
         }

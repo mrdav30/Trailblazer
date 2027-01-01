@@ -335,7 +335,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     internal NavigationFlowFieldStatus TryCheckout(
         NavigationWorldGraphStore store,
         NavigationWorldGraph expectedGraph,
-        NavigationFlowFieldPayloadKey key,
+        in NavigationFlowFieldPayloadKey key,
         NavigationCellAddress requiredOrigin,
         out NavigationFlowFieldPayloadLease lease,
         out NavigationFlowFieldPayload? proof,
@@ -346,7 +346,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     internal NavigationFlowFieldStatus TryCheckout(
         NavigationWorldGraphStore store,
         NavigationWorldGraph expectedGraph,
-        NavigationFlowFieldPayloadKey key,
+        in NavigationFlowFieldPayloadKey key,
         NavigationCellAddress requiredOrigin,
         out NavigationFlowFieldPayloadLease lease,
         out NavigationFlowFieldPayload? proof,
@@ -482,7 +482,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     internal NavigationFlowFieldStatus TryCheckoutShared(
         NavigationWorldGraphStore store, NavigationWorldGraph expectedGraph,
-        NavigationFlowFieldPayloadKey key, NavigationCellAddress origin,
+        in NavigationFlowFieldPayloadKey key, NavigationCellAddress origin,
         NavigationCohortSource source, GraphDependencyStamp? endpointProof,
         out NavigationFlowFieldPayloadLease lease, out NavigationFlowFieldPayload? proof,
         long reservedEndpointProofBytes = 0, bool preserveSourceProof = false, bool transferIfProofFull = false)
@@ -500,7 +500,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             if (pin.Generation != generation || pin.State != LeaseSlotState.ActivePayload
                 || entry == null || entry.IsInvalidated)
                 return NavigationFlowFieldStatus.Stale;
-            if (!entry.Payload.Key.Equals(key))
+            if (!entry.Payload.Key.Matches(key))
                 return NavigationFlowFieldStatus.Pending;
             if (preserveSourceProof) endpointProof = pin.EndpointProof;
             // Reuse the payload check only for this immutable graph. A world
@@ -1120,7 +1120,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
         internal NavigationFlowFieldPayload Payload { get; }
 
-        public bool Matches(in NavigationFlowFieldPayloadKey key) => Payload.Key.Equals(key);
+        public bool Matches(in NavigationFlowFieldPayloadKey key) => Payload.Key.Matches(key);
 
         internal int LeaseCount { get; set; }
         internal bool IsCached { get; set; }

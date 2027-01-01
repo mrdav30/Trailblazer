@@ -27,7 +27,7 @@ internal readonly struct NavigationAStarPayloadKey : IEquatable<NavigationAStarP
         _targetMedia = (byte)targetMedia;
     }
 
-    internal PathQuery Query { get; }
+    internal readonly PathQuery Query;
 
     internal NavigationCellAddress Start { get; }
 
@@ -41,8 +41,10 @@ internal readonly struct NavigationAStarPayloadKey : IEquatable<NavigationAStarP
 
     internal TraversalMedia TargetMedia => (TraversalMedia)_targetMedia;
 
-    public bool Equals(NavigationAStarPayloadKey other) =>
-        Query == other.Query
+    public bool Equals(NavigationAStarPayloadKey other) => Matches(other);
+
+    internal bool Matches(in NavigationAStarPayloadKey other) =>
+        Query.Matches(other.Query)
         && Start == other.Start
         && End == other.End
         && StartMedium == other.StartMedium

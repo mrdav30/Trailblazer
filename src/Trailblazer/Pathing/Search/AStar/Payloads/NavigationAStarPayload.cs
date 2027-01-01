@@ -56,7 +56,7 @@ internal class NavigationAStarPayload
         Status = status;
     }
 
-    internal NavigationAStarPayloadKey Key { get; }
+    internal readonly NavigationAStarPayloadKey Key;
 
     internal NavigationAStarGuidePoint[] GuidePoints { get; }
 

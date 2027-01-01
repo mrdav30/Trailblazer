@@ -1,6 +1,6 @@
 # Deterministic Goal-Region Acquisition and Reuse
 
-**D1–D3 implemented. D4 next.** [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078)
+**D1–D3 complete. D4 under review before D5.** [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078)
 and [#077](benchmark-signal-hardening-backlog.md#trb-benchmark-077) started
 with [disposable trials](done/benchmark-signal-evidence.md#goal-region-experiments)
 on `da3cde1c`. Recheck pacing before changing the defaults.
@@ -234,29 +234,192 @@ Both assemblies passed the raw coverage gate in each profile.
 
 ## D4 — Bound the work in a busy frame
 
-Start with the [D2 and D3 timing controls](#cost-to-carry-into-d4).
-Isolate the 5.5% Scheduled exact A* increase, including whether a previous
-regional wave ran in the same process or the same world. At 32 candidates
-per frame, the busiest warm regional frame spent up to 480 / 960 lookup
-credits (A* / Flow), up from 47. Compare pacing the transfers with
-changing the operation allowance. Preserve the first delivery on frame
-two and report what happens to the final walker and unrelated orders.
+### Separate warmup from queue history
 
-Use [matched pacing trials](done/benchmark-signal-evidence.md#delivery-and-frame-cost).
-Keep each query's logical work charges, including lookups, even on reuse.
-Meter physical capture, copying and replay under shared frame allowances.
-Fall back before changing a result when proof or budget is insufficient.
-Test one credit, limits just below and at success, cancellation and queue
-drain, competition with exact orders, tiny reader pools and two worlds.
+Repeat the [D3 controls](#cost-to-carry-into-d4) with **one world per
+algorithm**. In order, prime and measure 64 exact requests, radius
+three, exact again, then alternating exact and regional requests.
+Keep the same 64 starts. In two reversed pairs of D1 and D3 processes
+the earlier 5.5% exact A* increase did not repeat.
 
-Compare current pacing with smaller operation allowances and bounded
-replay per turn. Repeat exact-only waves before and after ranged orders
-with equal warmup, then interleave both kinds in one queue. Isolate the
-cost of passing the proof through shared scheduler state if the slowdown
-repeats. Measure first and last transfer, fair service, peak live
-leases, scratch bytes, cold and warm allocation, full-wave cycles and
-p95, p99 and maximum frame time. Reject wins that hide uncharged copying,
-starve unrelated work or depend on increasing global limits.
+| Exact A* after 2,390 warmups | D1, thousand cycles | D3, thousand cycles |
+| --- | ---: | ---: |
+| Before the region | 1,159 / 1,150 | 1,109 / 1,090 |
+| After the region | 902 / 891 | 894 / 893 |
+
+Check `JitInfo.GetCompiledMethodCount()` across each 160-wave sample.
+After 350 warmups the first exact A* sample still compiled 107–239
+methods. After 2,390 warmups it compiled 3–29. The later exact sample
+compiled at most one. This makes measurement order important. It does
+not isolate a particular JIT decision. With tiering disabled, restoring
+only D1's equality comparison also failed to explain a 5.5% difference.
+
+### Keep a completed scan through cancellation
+
+With one candidate per frame, queue a radius-two order, a radius-one
+order and a second start for radius two. Cancel the middle order
+during discovery. Both algorithms visited five candidates on the final
+order because the unfinished buffer hid the other result. Restore
+the completed buffer on abandonment. Only the start needs a visit.
+Publishing while the second scan is paused invalidates both buffers.
+The first region needs all five visits again.
+
+### Pacing the copies
+
+Keep the existing controls. In the [direct ticket trial](done/benchmark-signal-evidence.md#delivery-and-frame-cost)
+prime 64 different starts. Allow 32 candidate credits and 8,192 lookups.
+Replace one regional request with an exact one in a separate run.
+The table shows A* / Flow transfer frames on `2361dd60`. Each
+experimental cap counts admissions with a saved scan and yields before
+the next one, across cohorts.
+
+| Operations | Replay cap | First | Last | Exact at position 33 | Exact at position 64 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 96 | None | 2 / 2 | 7 / 4 | 4 / 4 | 7 / 5 |
+| 88 | None | 2 / 2 | 7 / 4 | 4 / 4 | 7 / 5 |
+| 64 | None | 2 / 3 | 9 / 6 | 6 / 4 | 9 / 7 |
+| 48 | None | 2 / 2 | 12 / 8 | 7 / 6 | 12 / 9 |
+| 32 | None | 2 / 2 | 17 / 11 | 10 / 7 | 17 / 12 |
+| 96 | 16 | 2 / 2 | 7 / 5 | 4 / 4 | 7 / 6 |
+| 96 | 8 | 2 / 2 | 9 / 9 | 5 / 6 | 9 / 10 |
+
+At 64 operations the first Flow frame went entirely to grouping.
+At 88 the maximum lookup spend fell from 480 / 960 to 440 / 880.
+Eight replays lowered it to 360 / 360 but delayed the unrelated order.
+A separate replay cap would add a control specific to spatial copies.
+Both planar modes already pace their own work with the shared limits.
+
+Lowering **lookup** credits exposed a different problem. The reader
+could afford a saved result, but after checking its start it sometimes
+lacked room to copy the whole list in the same frame. A cold scan
+then repeated work. Waiting for an entire fresh slice cost up to 26
+extra frames on the warm all-regional wave at 30 credits.
+
+[Copy goals in order](../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionProof.cs)
+using the reader's existing goal count. Charge each copy in its actual
+frame. The writer had to fit all goals and dependencies in one frame,
+so the dependencies always fit a fresh slice. Record them together and
+deduct the logical charge once. If the proof becomes stale, discard
+the unfinished reader. Tests split inside the list and just before
+the dependency records. No change to query budgets, default pacing,
+planar admission, public APIs or saves.
+
+### Replay against D3
+
+Use the [same gate](done/benchmark-signal-evidence.md#sharing-destination-work)
+in each algorithm. Sweep lookup limits 16, 24, 28–50, 60, 80, 90,
+100, 128, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 350,
+400, 440, 480, 640, 880, 900, 959–961, 1,024 and 8,192.
+Compare a cold wave, a warm wave, one exact order at position 33 or
+64 and alternating exact and regional orders. Transfer each lease
+on its first eligible frame. Across 520 waves all 33,280 raw costs
+matched. First delivery always tied. 19,023 orders transferred sooner,
+none later. The last transfer improved in 385 waves and tied in 135.
+
+| 240 lookups per frame | A* | Flow |
+| --- | ---: | ---: |
+| Warm candidate visits | 239 → 99 | 239 → 99 |
+| Warm first / last frame | 2 / 13 → 2 / 12 | 2 / 13 → 2 / 12 |
+| Cold first / last frame | 2 / 34 → 2 / 33 | 16 / 43 → 16 / 42 |
+| Warm peak live leases | 6 → 7 | 7 → 8 |
+| Exact at position 33 | 7 → 7 | 7 → 7 |
+| Exact at position 64 | 13 → 12 | 14 → 13 |
+
+Peak pre-collection leases held steady in 471 waves, fell by one in
+20 and rose by one or two in 29. Default warm peaks stayed at 12 / 25.
+Default cold allocation stayed at 405,856 / 346,104 B. All warm waves
+allocated 23,040 B. At 16 credits a full capture still cannot fit.
+Each algorithm visited 2,304 candidates and delivered the last guide
+on frame 198. Leave room for an initial capture when pacing a host.
+
+The separate one- and 32-candidate controls matched across all 108
+waves, including cancellation and budget failures. All 160 planar
+waves and 24 spatial Navigator trips matched, including the trajectories
+and final places. Prime and release each guide separately to repeat
+radius three with one, two and four live leases per pool. All 12
+distant-edit and blocked-center trips matched and drained. A single
+lease still serialized movement, taking up to 4,203 frames for the
+last arrival. Size the reader pools separately from frame pacing.
+
+At 240 lookups all 16 Navigator trips also matched movement sequences
+and last arrivals with one, four, eight and 128 leases. The distant edit
+at 128 leases raised peak readers from 50 / 51 to 51 / 52. Pool
+limits stayed fixed. Review the higher peak before D5, then recheck
+these limits with avoidance enabled.
+
+### Admission and checkout cost
+
+Use the [shared index](../../src/Trailblazer/Pathing/Search/Admission/NavigationBatchIndex.cs)
+to retain only ordinal and input mapping. After sorting, each input
+knows its rank in the admitted prefix. Pass immutable cache keys and
+cohort queries by reference. Returning an admission flag to avoid a
+second lock did not consistently improve the result. Keep the gate
+contracts. The 64-ticket scheduler admits singletons, so these
+measurements do not estimate the benefit of faster multi-item polling.
+The two eight-entry arrays shrank by 3,840 B per default world on x64.
+No new regional buffers. Copy progress lives in the endpoint workspace.
+
+Screen one change at a time with tiering disabled. In thousands of
+cycles per warm regional wave, passing only the slot back to callers
+gave 1,329 / 1,165. The compact index gave 1,288 / 1,134. Readonly
+comparisons alone gave 1,266 / 1,161. Combining index and comparisons
+gave 1,207 / 1,094 against 1,323–1,356 / 1,184–1,211 on D3.
+These short trials informed the design before incremental copying.
+
+Repeat D3's regional-first order with three alternating pairs, separate
+worlds in the same process. Before splitting copies across frames,
+exact Scheduled A* moved from 960 to 906 thousand cycles. That brings
+it close to D1's 912. Exact Flow moved from 859 to 803. Regional Flow
+varied by process (940–1,022 vs 884–1,252). Warm Immediate checkout
+kept 0 B. Exact orders moved from 715 / 724 to 681 / 694, regional
+orders from 3,182 / 3,286 to 3,093 / 3,173.
+
+### Final comparison with D3
+
+Compare `2361dd60` with D4 on Windows x64, .NET 10 Release, pinned
+to one logical processor. Run four alternating process pairs at 8,192
+lookups using the same-world order above (160 waves after 2,390 warmups).
+At 240 lookups run three pairs with tiering disabled (360 waves after
+360 warmups). Compare builds within each row. Keep 32 candidates and
+96 operations per frame. Prime all 64 starts with Immediate requests.
+
+Wave cycles include submission through disposal. Frame samples include
+`Simulate`, collection, disposal and `LateSimulate` without movement.
+Use the median of process medians for wave cycles and the highest
+frame cycles in each wave. Pool elapsed frame samples for the tails.
+
+| Regional wave | Wave kcycles | Busiest frame kcycles | p95 µs | p99 µs | Max µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A* at 8,192 | 1,100 → 995 | 200 → 172 | 61 → 50 | 69 → 62 | 224 → 659 |
+| Flow at 8,192 | 895 → 821 | 308 → 275 | 106 → 80 | 128 → 95 | 2,058 → 284 |
+| A* at 240 | 1,652 → 1,298 | 157 → 118 | 44 → 34 | 57 → 44 | 286 → 250 |
+| Flow at 240 | 1,526 → 1,221 | 147 → 115 | 42 → 33 | 49 → 43 | 594 → 115 |
+
+Regional peak cycles improved in every pair. Across the 640 waves at
+8,192 lookups, p99 of the busiest frame fell from 284 to 237 thousand
+cycles for A* and 465 to 374 thousand for Flow. The earlier exact A*
+signal varied with run order. At 8,192 lookups, exact A* before and
+after a regional wave used 1,154 → 1,076 and 890 → 840 thousand cycles.
+Flow used 873 → 830 and 919 → 819. Alternating orders used 951 → 899
+and 975 → 959. Individual pairs disagreed on some controls. At 240
+lookups alternating A* stayed at 205 thousand peak cycles even as
+total cycles fell 15%.
+
+Elapsed time varied more. Exact A* after a region rose from 64 to 73 µs
+at p99. Alternating Flow rose from 65 to 75 µs and one frame took
+11.5 ms. That wave peaked at only 331 thousand thread cycles. Both
+builds had exact frames over 9 ms during waves with JIT activity.
+
+Repeat at 8,192 with tiering disabled, four pairs and 360 waves
+after 360 warmups. Alternating Flow p99 moved from 104 to 100 µs
+and the maximum from 948 to 272 µs. Exact A* after a region moved
+from 101 to 99 µs at p99. Regional Flow p99 rose from 146 to 150 µs
+despite lower peak cycles in every pair. Elapsed tails remain noisy
+on a shared machine. Repeat the mixed queues with whole crowds in D5.
+
+Both pinned source builds passed all core and adapter tests on Windows
+(5,784 + 348 Release, 5,537 + 324 ReleaseLean) with 100% reported
+line, branch and executable-method coverage in each assembly.
 
 ## D5 — Verify whole crowds and hand off to F1
 

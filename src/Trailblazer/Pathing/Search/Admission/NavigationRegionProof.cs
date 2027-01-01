@@ -88,22 +88,30 @@ internal sealed class NavigationRegionProof
         _count = goals.Count;
     }
 
-    internal int Replay(NavigationEndpointWorkspace workspace, ref int remaining)
-    {
-        // Preflight everything before changing the reader. A cold scan
-        // decides which failure wins when capacity or work is tight.
-        int copies = _count + _pageCount + _componentCount;
-        if (copies > remaining || !workspace.Dependencies.CanFit(_componentCount, _pageCount)
-            || !workspace.Meter.CanAffordReplay(_charge))
-            return 0;
+    // Let normal discovery decide which failure wins when capacity or
+    // logical budget is tight. No part of the reader has changed yet.
+    internal bool CanReplay(NavigationEndpointWorkspace workspace) =>
+        workspace.Dependencies.CanFit(_componentCount, _pageCount)
+        && workspace.Meter.CanAffordReplay(_charge);
 
-        remaining -= copies;
+    internal bool Replay(NavigationEndpointWorkspace workspace, ref int remaining, ref int copied)
+    {
+        int count = Math.Min(remaining, _count - copied);
+        _goals.AsSpan(copied, count).CopyTo(workspace.Goals.AsSpan(copied));
+        copied += count;
+        remaining -= count;
+
+        // Saving the proof fit in one slice. The dependencies
+        // alone will always fit on a fresh frame. Commit them only once.
+        int reads = _pageCount + _componentCount;
+        if (copied != _count || remaining < reads)
+            return false;
+        remaining -= reads;
         workspace.Meter.DeductReplay(_charge);
         for (int i = 0; i < _pageCount; i++)
             workspace.TryRecordPage(_query.End.MapId!, _pages[i]);
         for (int i = 0; i < _componentCount; i++)
             workspace.TryRecordComponent(_components[i]);
-        _goals.AsSpan(0, _count).CopyTo(workspace.Goals);
-        return _count;
+        return true;
     }
 }

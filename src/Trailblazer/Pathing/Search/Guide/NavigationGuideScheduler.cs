@@ -564,16 +564,12 @@ internal sealed partial class NavigationGuideScheduler
         _source.Dispose();
     }
 
-    private static bool Compatible(PathQuery first, PathQuery candidate) =>
-        first.Algorithm == PathAlgorithm.AStar ? first == candidate
-        : first.Budget == candidate.Budget && first.MatchesDestination(candidate);
-
     private bool MatchesCohort(NavigationGuideRequest request) =>
         request is INavigationPlanarGuideRequest planar
             ? _cohort[0]!.Algorithm == request.Algorithm
                 && _cohortPlanarQuery.Matches(planar.PlanarQuery, requireStart: request.Algorithm == PathAlgorithm.AStar)
                 && _cohortSideViewProfile == planar.SideViewProfile
-            : Compatible(_cohortQuery, request.Query);
+            : _cohortQuery.Matches(request.Query, requireStart: _cohortQuery.Algorithm == PathAlgorithm.AStar);
 
     private void ReleaseActiveWork()
     {

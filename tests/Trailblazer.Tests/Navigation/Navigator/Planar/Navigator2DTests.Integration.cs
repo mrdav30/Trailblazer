@@ -390,7 +390,11 @@ public sealed partial class Navigator2DTests
         navigator.HasArrived.Should().BeFalse();
         context.LateSimulate();
         for (int i = 0; i < 12 && !navigator.HasArrived; i++)
+        {
+            var before = navigator.Pose.Center.Y;
             Step(context, navigator);
+            navigator.Pose.Center.Y.Should().BeGreaterThanOrEqualTo(before);
+        }
         navigator.HasArrived.Should().BeTrue();
     }
 

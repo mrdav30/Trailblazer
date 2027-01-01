@@ -22,6 +22,7 @@ public sealed partial class NavSteering2D
     private NavigationValidationInterest? _connectorValidation;
     private bool _requiresConnector;
     private bool _waitingForTurn;
+    private bool _interruptedLeg;
 
     /// <summary>Gets the policy used for future guide acquisition.</summary>
     public NavigationAcquisitionMode AcquisitionMode { get; private set; }
@@ -52,6 +53,8 @@ public sealed partial class NavSteering2D
     /// The destination defaults to the current medium. Changing medium requires an authored action and allowTransitions.
     /// The supplied budget bounds acquisition and each separate guided movement proof.
     /// A first Scheduled order can wait for capacity. Keep stepping without resubmitting it.
+    /// After a live edit, accepted Solid travel can resume inside the first ordinary
+    /// segment of a fresh guide on the same map.
     /// A positive arrival radius allows reachable centers within the inclusive range of the requested
     /// destination center on its map. The accepted pose can complete the final proved leg within that range.
     /// </remarks>
@@ -144,15 +147,7 @@ public sealed partial class NavSteering2D
         _guideRequest = request;
         _queuedOrigin = center;
         if (status == NavigationGuideStatus.Success)
-        {
-            if (_resumeSideView)
-            {
-                _sideViewConnectorStart = Pose.Center;
-                status = AdoptPlanarGuide(guide);
-            }
-            else
-                AdoptGuide(guide);
-        }
+            status = AdoptPlanarGuide(guide);
         status = RecordAcquisitionStatus(status, attempt.Impossible);
         if (initial && MovementGroupId >= 0)
             UpdateGroup(_trek);
@@ -229,10 +224,24 @@ public sealed partial class NavSteering2D
 
     private NavigationGuideStatus AdoptPlanarGuide(NavigationGuideLease guide)
     {
-        AdoptGuide(guide);
+        _guide = guide;
+        GuideCost = guide.TotalCost;
+        ArmVisibilityCheck();
+        if (_interruptedLeg)
+        {
+            _interruptedLeg = false;
+            // Recognize progress already committed on the new guide's first sweep.
+            // Only the source is behind us. The next anchor still needs acceptance.
+            if (guide.TryResumePlanarLeg(CurrentMapId, Pose.Center))
+            {
+                _resumeSideView = false;
+                return NavigationGuideStatus.Success;
+            }
+        }
         var status = NavigationGuideStatus.Success;
         if (Pose.Center != _queuedOrigin)
         {
+            _sideViewConnectorStart = Pose.Center;
             _connectorValidation ??= new NavigationValidationInterest();
             _guide = _context.Guides.Scheduler.RegisterPlanarConnectorValidation(_connectorValidation, guide, ref status);
             _requiresConnector = _guide.HasValue;
@@ -260,13 +269,6 @@ public sealed partial class NavSteering2D
             ResetGuidance();
         GuidanceStatus = status;
         return status;
-    }
-
-    private void AdoptGuide(NavigationGuideLease guide)
-    {
-        _guide = guide;
-        GuideCost = guide.TotalCost;
-        ArmVisibilityCheck();
     }
 
     private bool TryValidateMovedOrigin(Vector2d waypoint, string waypointMapId)

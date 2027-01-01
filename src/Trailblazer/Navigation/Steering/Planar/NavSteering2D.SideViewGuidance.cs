@@ -24,8 +24,9 @@ public sealed partial class NavSteering2D
     /// <remarks>
     /// Solid starts require the exact supported anchor. Liquid and Gas start in the cell containing the accepted center.
     /// A scheduled guide can return from a moved, grounded center on the source support before advancing.
-    /// If publication interrupts a grounded partial step, the same order can rejoin a freshly
-    /// proved support anchor. A new order still requires an exact start.
+    /// If publication interrupts a grounded partial step, the same order can resume on the
+    /// fresh guide's first ordinary segment or return to a checked support anchor.
+    /// A new order still requires an exact start.
     /// A positive arrival radius allows reachable support anchors within the inclusive range on the
     /// destination map. The accepted pose can complete the final proved leg within that range with walkable support.
     /// </remarks>
@@ -111,7 +112,6 @@ public sealed partial class NavSteering2D
             guide.Dispose();
             return _resumeSideView ? NavigationGuideStatus.Pending : NavigationGuideStatus.InvalidStart;
         }
-        _sideViewConnectorStart = Pose.Center;
         return AdoptPlanarGuide(guide.RouteLease);
     }
 

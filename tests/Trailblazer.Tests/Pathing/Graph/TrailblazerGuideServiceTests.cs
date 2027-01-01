@@ -470,6 +470,18 @@ public sealed class TrailblazerGuideServiceTests
     }
 
     [Fact]
+    public void TryResumePlanarLeg_CannotAdvanceASpatialGuide()
+    {
+        using var context = CreateThreeCellContext(out var query);
+        context.Guides.RequestGuide(query, out var result).Should().Be(NavigationGuideStatus.Success);
+        using var guide = TestRequire.NotNull(result);
+        guide.TryResumePlanarLeg("guide-allocation", Vector2d.Right * Fixed64.Half).Should().BeFalse();
+        guide.CurrentStepIndex.Should().Be(0);
+        guide.TryAdvanceStep().Should().Be(NavigationGuideStatus.Success);
+        guide.CurrentStepIndex.Should().Be(1);
+    }
+
+    [Fact]
     public void DisposedHandleCopy_ShouldNotObserveOrReleaseAReusedLeaseShell()
     {
         using TrailblazerWorldContext context = CreateThreeCellContext(out PathQuery query);

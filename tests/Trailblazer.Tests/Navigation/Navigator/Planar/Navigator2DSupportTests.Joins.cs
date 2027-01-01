@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge.Configuration;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
@@ -78,6 +80,111 @@ public sealed partial class Navigator2DSupportTests
             host.GuidanceStatus.Should().Be(loseSupport ? NavigationGuideStatus.InvalidEnd : NavigationGuideStatus.Success);
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
             return replay;
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void ReplacingADropDuringRecoveryStillRequiresTheHighAnchorAndBend(PathAlgorithm algorithm)
+    {
+        using var context = GuidedStepScene();
+        using var actor = new NavSteering2D(context, "side", Guid.Parse("405f69d7-e085-4937-b011-48b2361185a0"),
+            Grounded(HighAnchor), Profile);
+        Assert.Equal(NavigationGuideStatus.Success, actor.ApplySideViewGuidedTrekRequest(
+            GuidedAddress(1), GuidedAddress(0), SideViewPolicy, algorithm, SideViewBudget));
+        Step(Fixed64.Quarter, HighAnchor);
+        var interrupted = HighAnchor - Vector2d.Right * Fixed64.Quarter;
+        Step(Fixed64.Quarter, interrupted);
+
+        // The center lies exactly on the horizontal approach to the drop, but
+        // that stage ends at an airborne bend, not an ordinary supported anchor.
+        var replacement = GuidedMap(GuidedGrid, 1, Fixed64.One);
+        for (int version = 2; version <= 3; version++)
+        {
+            PublishGuidedMap(context, replacement, version + 1, version);
+            Step(Fixed64.Eighth, interrupted);
+            Assert.Equal(NavigationGuideStatus.Stale, actor.GuidanceStatus);
+            for (int i = 0; i < 64 && actor.Pose.Center == interrupted; i++)
+            {
+                context.Simulate();
+                var target = actor.Simulate(Fixed64.Eighth);
+                actor.LateSimulate(Grounded(target));
+                context.LateSimulate();
+            }
+            interrupted += Vector2d.Right * Fixed64.Eighth;
+            Assert.Equal(interrupted, actor.Pose.Center);
+            Assert.Equal(version == 2 ? 1 : 0, context.Guides.Scheduler.RetainedValidationInterestCount);
+        }
+        Step(Fixed64.One, Bend);
+        Assert.False(actor.HasArrived);
+        Step(Fixed64.One, Vector2d.Zero);
+        Assert.True(actor.HasArrived);
+
+        void Step(Fixed64 distance, Vector2d expected)
+        {
+            context.Simulate();
+            Assert.Equal(expected, actor.Simulate(distance));
+            actor.LateSimulate(expected == Bend
+                ? new NavigationMotionResult2D(new NavigationPose2D(expected, default), NavigationSupportStatus.NoSupport)
+                : Grounded(expected));
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void MovingWhileTheReplacementIsQueuedRequiresACheckedReturn(PathAlgorithm algorithm)
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var actor = new NavSteering2D(context, "side", Guid.Parse("52244c25-45ab-4ee3-883e-fee080276746"),
+            Grounded(default), Profile);
+        Assert.Equal(NavigationGuideStatus.Success, actor.ApplySideViewGuidedTrekRequest(
+            GuidedAddress(0), GuidedAddress(1), SideViewPolicy, algorithm, SideViewBudget));
+        Step();
+        Step();
+        var interrupted = Vector2d.Right * Fixed64.Quarter;
+        Assert.Equal(interrupted, actor.Pose.Center);
+        PublishGuidedMap(context, GuidedMap(GuidedGrid, 1, Fixed64.One, flat: true), 3, version: 2);
+        Step();
+        Assert.Equal(NavigationGuideStatus.Stale, actor.GuidanceStatus);
+
+        // Still on the same line, but this extra displacement came from the host.
+        actor.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        context.Simulate();
+        Assert.Equal(interrupted, actor.Simulate(Fixed64.Quarter));
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        var shifted = interrupted + Vector2d.Right * Fixed64.Eighth;
+        actor.LateSimulate(Grounded(shifted));
+        context.LateSimulate();
+
+        for (int i = 0; i < 64 && actor.Pose.Center == shifted; i++)
+            Step();
+        Assert.Equal(Vector2d.Right * Fixed64.Eighth, actor.Pose.Center);
+        Assert.Equal(1, context.Guides.Scheduler.RetainedValidationInterestCount);
+        // The return reaches its anchor but loses its guide before commit.
+        // Reacquisition must start from the accepted support and release the turn.
+        context.Simulate();
+        Assert.Equal(Vector2d.Zero, actor.Simulate(Fixed64.Quarter));
+        Assert.True(context.World.TryAddGrid(
+            new GridConfiguration(new Vector3d(20, 0, 20), new Vector3d(21, 1, 21)), out _));
+        actor.LateSimulate(Grounded(Vector2d.Zero));
+        context.LateSimulate();
+        Assert.Equal(NavigationGuideStatus.Stale, actor.GuidanceStatus);
+        Assert.Equal(Vector2d.Zero, actor.Pose.Center);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
+        for (int i = 0; i < 64 && !actor.HasArrived; i++)
+            Step();
+        Assert.True(actor.HasArrived);
+        Assert.Equal(Vector2d.Right, actor.Pose.Center);
+
+        void Step()
+        {
+            context.Simulate();
+            var target = actor.Simulate(Fixed64.Quarter);
+            actor.LateSimulate(Grounded(target));
+            context.LateSimulate();
         }
     }
 }

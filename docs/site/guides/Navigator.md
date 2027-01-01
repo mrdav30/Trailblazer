@@ -1055,8 +1055,12 @@ A graph publication or raw world change invalidates the guide before any cursor
 advance. At a support anchor the same order can start again there. If the
 walker was partway through a grounded step, at a grounded valley bend or
 returning to an anchor, keep reporting the actual contact point. Steering
-can use it to find a support on the new map and check a short return to
-its anchor. That can mean walking back a little before continuing.
+uses it to find a support on the new map. If the accepted center is inside
+the new route's first ordinary support segment on the same map, the walker
+can continue along that segment. The next anchor still needs acceptance.
+If the new route starts with a bend, a map crossing or an action, steering
+checks the return to the source anchor first. A moving rider still needs
+the scheduled return check described above.
 
 A deflection or lost support on the interrupted frame rules out this
 return. An airborne bend supplies no ground contact. New Solid orders

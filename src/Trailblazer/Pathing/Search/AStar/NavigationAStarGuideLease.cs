@@ -105,6 +105,22 @@ internal sealed class NavigationAStarGuideLease
         }
     }
 
+    // Validate both ends and retire the source under one lease lock. On any
+    // miss the caller can still follow the original route from index zero.
+    internal bool TryResumePlanarLeg(long generation, string mapId, Vector2d accepted)
+    {
+        lock (_sync)
+        {
+            if (!IsGenerationActiveUnderLock(generation) || _currentWaypointOrdinal != 0
+                || ValidateCurrentPayloadUnderLock(out var payload) != NavigationAStarQueryStatus.Success
+                || payload is not NavigationPlanarGuidePayload planar
+                || !planar.CanResumeFirstLeg(mapId, accepted))
+                return false;
+            _currentWaypointOrdinal = 1;
+            return true;
+        }
+    }
+
     internal NavigationAStarQueryStatus TryAdvanceWaypoint(long generation)
     {
         long released = 0;

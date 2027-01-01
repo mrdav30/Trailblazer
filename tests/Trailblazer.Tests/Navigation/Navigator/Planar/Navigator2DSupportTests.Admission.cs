@@ -69,7 +69,7 @@ public sealed partial class Navigator2DSupportTests
     [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, false, false, true)]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, true, true, true)]
     public void StaleSideViewStageReacquiresOnlyFromAcceptedSupport(PathAlgorithm algorithm,
-        NavigationAcquisitionMode mode, bool grounded = true, bool deflected = false, bool interruptReturn = false)
+        NavigationAcquisitionMode mode, bool grounded = true, bool deflected = false, bool interruptAgain = false)
     {
         using var context = GuidedStepScene(flat: true);
         using var actor = new NavSteering2D(context, "side", Guid.Parse("8c7b03fe-2344-428f-bcb4-f2e0eb336f34"),
@@ -84,12 +84,12 @@ public sealed partial class Navigator2DSupportTests
 
         // A new bake invalidates the guide without moving either support.
         PublishGuidedMap(context, GuidedMap(GuidedGrid, 1, Fixed64.One, flat: true), 3, version: 2);
-        if (interruptReturn)
+        if (interruptAgain)
         {
-            // Republish during the checked return to the first anchor.
+            // A second edit must preserve progress on the newly proved segment too.
             for (int i = 0; i < 64 && actor.Pose.Center.X == Fixed64.Quarter; i++)
                 StepOnFloor(halfStep: true);
-            Assert.Equal(Vector2d.Right * Fixed64.Eighth, actor.Pose.Center);
+            Assert.Equal(Vector2d.Right * (Fixed64.Quarter + Fixed64.Eighth), actor.Pose.Center);
             PublishGuidedMap(context, GuidedMap(GuidedGrid, 1, Fixed64.One, flat: true), 4, version: 3);
         }
         context.Simulate();
@@ -122,6 +122,7 @@ public sealed partial class Navigator2DSupportTests
             context.Simulate();
             var travel = halfStep ? Fixed64.Eighth : Fixed64.Quarter;
             var next = actor.Simulate(travel);
+            Assert.True(next.X >= actor.Pose.Center.X);
             Assert.True((next - actor.Pose.Center).Magnitude <= travel);
             actor.LateSimulate(Grounded(next));
             context.LateSimulate();
@@ -131,7 +132,7 @@ public sealed partial class Navigator2DSupportTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void PublicationBeforeCommitPreservesTheFirstPartialStepAndItsReturn(int invalidations)
+    public void PublicationBeforeCommitPreservesAcceptedProgressAcrossRepeatedEdits(int invalidations)
     {
         using var context = GuidedStepScene(flat: true);
         using var actor = new NavSteering2D(context, "side", Guid.Parse("c310bf20-3988-42a8-9b4e-59dde47d6fad"),
@@ -147,8 +148,7 @@ public sealed partial class Navigator2DSupportTests
             bool invalidate = changes < invalidations && next != actor.Pose.Center;
             if (invalidate)
             {
-                // Interrupt the first step at X = 1/4, then the return as it reaches the original support.
-                Assert.Equal(changes == 0 ? Vector2d.Right * Fixed64.Quarter : Vector2d.Zero, next);
+                Assert.Equal(Vector2d.Right * (changes == 0 ? Fixed64.Quarter : Fixed64.Half), next);
                 int x = 20 + 2 * changes;
                 Assert.True(context.World.TryAddGrid(
                     new GridConfiguration(new Vector3d(x, 0, 20), new Vector3d(x + 1, 1, 21)), out _));

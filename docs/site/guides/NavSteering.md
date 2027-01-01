@@ -207,6 +207,14 @@ planar arrival. A planar `GuidanceStatus` of `Pending` can mean waiting for a
 guide, support or permission, or holding a leg at zero speed. A `Stale` guide
 cannot advance even when the body accepted the target.
 
+Suppose a walker is halfway between two cells when a door closes farther
+along the route. Keep the order active. Once the replacement guide arrives,
+top-down and grounded side-view walkers can continue from that halfway
+point if it lies on the first ordinary Solid segment on the same map.
+This works with A* and Flow in both acquisition modes, even with lookahead
+disabled. A clipped step counts. A push off the requested step or movement
+while waiting can require a return to the first anchor.
+
 Imagine a cart leaving a corner when another cart nudges it sideways.
 If top-down lookahead proposed that move, the old waypoint stays current.
 When the push brought the cart closer to the next center on the same map,
@@ -232,7 +240,8 @@ flight.
 
 If a map edit interrupts a grounded step, keep the order active and
 report the accepted support point on that frame. The session releases
-the stale guide and can [return to a newly checked anchor](Navigator.md#side-view-navigator2d)
+the stale guide and checks the new route from that support. A bend or an
+action can require a [return to a checked anchor](Navigator.md#side-view-navigator2d)
 before continuing. A new Solid order between anchors can fail with
 `InvalidStart`.
 

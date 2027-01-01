@@ -5,6 +5,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -12,6 +13,86 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyCommittedTravelAlongTheInterruptedProposalCanResume(bool pushedPastTarget)
+    {
+        using var context = CreateScene(portal: false);
+        using var walker = new Host(context, Vector2d.Zero, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        walker.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        StepWithLimit(Fixed64.Half, Vector2d.Zero);
+
+        // Both actors end up at the same point. Only one reached it by clipping its own step.
+        context.Simulate();
+        var distance = pushedPastTarget ? Fixed64.Eighth : Fixed64.Half;
+        walker.Simulate(distance);
+        walker.Request.Target.Center.Should().Be(Vector2d.Right * distance);
+        context.World.TryAddGrid(new GridConfiguration(new Vector3d(10, 0, 10), new Vector3d(11, 1, 11)), out _)
+            .Should().BeTrue();
+        walker.Accept(Vector2d.Right * Fixed64.Quarter);
+        walker.LateSimulate();
+        context.LateSimulate();
+        walker.GuidanceStatus.Should().Be(NavigationGuideStatus.Stale);
+        StepWithLimit(Fixed64.Quarter, pushedPastTarget ? Vector2d.Zero : Vector2d.Right * Fixed64.Half);
+        walker.HasArrived.Should().BeFalse();
+        StepWithLimit(Fixed64.One, Vector2d.Right);
+        walker.HasArrived.Should().BeTrue();
+
+        void StepWithLimit(Fixed64 limit, Vector2d expected)
+        {
+            context.Simulate();
+            walker.Simulate(limit);
+            walker.Request.Target.Center.Should().Be(expected);
+            walker.Accept(expected);
+            walker.LateSimulate();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    public void RegionalTrekKeepsItsAcceptedHalfStepAfterTheGoalCloses(
+        PathAlgorithm algorithm, NavigationAcquisitionMode mode)
+    {
+        using var context = CreateScene(portal: false);
+        using var walker = new Host(context, Vector2d.Forward, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        walker.ConfigureAcquisitionMode(mode);
+        var goal = Cell(4, 1);
+        walker.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget, arrivalRadius: Fixed64.One)
+            .Should().Be(mode == NavigationAcquisitionMode.Scheduled ? NavigationGuideStatus.Pending : NavigationGuideStatus.Success);
+        for (int i = 0; i < 32 && walker.Pose.Center.X == Fixed64.Zero; i++)
+            StepHalf();
+        walker.Pose.Center.X.Should().Be(Fixed64.Half);
+
+        var delta = new NavigationMapOverlayDelta("plane", [NavigationCellOverlayOperation.Suppress(goal.Index)]);
+        var edit = new NavigationOverlayCommitOperation(
+            new PreparedNavigationOverlay(new NavigationOverlayTransaction([delta])), 3, context.FrameCount + 1);
+        context.Pathing.Admit(edit).Should().BeTrue();
+        StepHalf();
+        edit.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        walker.GuidanceStatus.Should().Be(NavigationGuideStatus.Stale);
+        for (int i = 0; i < 32 && !walker.HasArrived; i++)
+            StepHalf();
+        walker.HasArrived.Should().BeTrue();
+        walker.Pose.Center.Should().Be(new Vector2d(3, 1));
+
+        void StepHalf()
+        {
+            context.Simulate();
+            walker.Simulate(Fixed64.Half);
+            var next = walker.Request.Target.Center;
+            (next.X - walker.Pose.Center.X).Should().BeOneOf(Fixed64.Zero, Fixed64.Half);
+            walker.Accept(next);
+            walker.LateSimulate();
+            context.LateSimulate();
+        }
+    }
+
     [Fact]
     public void TopDownFlight_ReachingTheLandingManuallyCancelsTheActionWithoutCompletingIt()
     {

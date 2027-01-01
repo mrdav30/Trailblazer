@@ -12,6 +12,70 @@ public sealed partial class NavigationTopDownTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void TryResumePlanarLeg_OnlyRetiresTheSourceOfOneCurrentGuide(PathAlgorithm algorithm)
+    {
+        using var context = CreateScheduledPlanarContext();
+        var accepted = Vector2d.Right * Fixed64.Half;
+        default(NavigationGuideLease).TryResumePlanarLeg("plane", accepted).Should().BeFalse();
+        RequestTopDownGuide(context, ScheduledCell(0), ScheduledCell(2), algorithm, out var first)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var guide = first;
+        RequestTopDownGuide(context, ScheduledCell(0), ScheduledCell(2), algorithm, out var second)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var independent = second;
+
+        guide.RouteLease.TryResumePlanarLeg("plane", Vector2d.Zero).Should().BeFalse();
+        guide.CurrentStepIndex.Should().Be(0);
+        guide.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeTrue();
+        guide.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeFalse();
+        guide.CurrentStepIndex.Should().Be(1);
+        guide.TryGetCurrentStep(out var next, out _).Should().Be(NavigationGuideStatus.Success);
+        next.Should().Be(ScheduledCell(1));
+        independent.CurrentStepIndex.Should().Be(0);
+
+        RouteOverlay(context, NavigationCellOverlayOperation.Suppress(ScheduledCell(1).Index), 3);
+        independent.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeFalse();
+        independent.Status.Should().Be(NavigationGuideStatus.Stale);
+        independent.CurrentStepIndex.Should().Be(0);
+    }
+
+    [Fact]
+    public void TryResumePlanarLeg_RetriesAfterSnapshotCapacityReturnsButRejectsDisposedCopies()
+    {
+        using var context = CreateScheduledPlanarContext();
+        RequestTopDownGuide(context, ScheduledCell(0), ScheduledCell(1), PathAlgorithm.AStar, out var result)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var guide = result;
+        var accepted = Vector2d.Right * Fixed64.Half;
+        var snapshots = new NavigationWorldGraphLease?[context.Settings.MaxConcurrentSnapshotLeases];
+        try
+        {
+            for (int i = 0; i < snapshots.Length; i++)
+                snapshots[i] = TestRequire.NotNull(context.Pathing.TryAcquireNavigationGraph());
+            guide.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeFalse();
+            guide.Status.Should().Be(NavigationGuideStatus.CapacityExceeded);
+            guide.CurrentStepIndex.Should().Be(0);
+        }
+        finally
+        {
+            foreach (var snapshot in snapshots)
+                snapshot?.Dispose();
+        }
+
+        guide.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeTrue();
+        context.Pathing.NavigationGraphStore.ActiveLeaseCount.Should().Be(0);
+        var copy = guide.RouteLease;
+        guide.Dispose();
+        RequestTopDownGuide(context, ScheduledCell(0), ScheduledCell(1), PathAlgorithm.AStar, out result)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var replacement = result;
+        copy.TryResumePlanarLeg("plane", accepted).Should().BeFalse();
+        replacement.CurrentStepIndex.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void Guide_RetainsTheExactDetourAndInvalidatesOnSemanticPublication(PathAlgorithm algorithm)
     {
         using var context = CreateContext();

@@ -16,6 +16,36 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public class NavSteeringAcquisitionTests
 {
     [Fact]
+    public void PlanarRecoveryRequiresTheInteriorOfOneOrdinarySolidLeg()
+    {
+        var start = new NavigationCellAddress("floor", default);
+        var end = new NavigationCellAddress("floor", new VoxelIndex(1, 0, 0));
+        var other = new NavigationCellAddress("other", end.Index);
+        var half = Vector2d.Right * Fixed64.Half;
+        var a = new NavigationAStarGuidePoint(start, Vector3d.Zero, TraversalMedium.Solid);
+        var b = new NavigationAStarGuidePoint(end, Vector3d.Right, TraversalMedium.Solid);
+        var route = Route(a, b);
+        Assert.True(route.CanResumeFirstLeg("floor", half));
+        Assert.True(Route(b, a).CanResumeFirstLeg("floor", half));
+        Assert.False(route.CanResumeFirstLeg("floor", Vector2d.Zero));
+        Assert.False(route.CanResumeFirstLeg("floor", Vector2d.Right));
+        Assert.False(route.CanResumeFirstLeg("floor", half + Vector2d.Forward * Fixed64.MinIncrement));
+        Assert.False(route.CanResumeFirstLeg("floor", -half));
+        Assert.False(route.CanResumeFirstLeg("other", half));
+        Assert.False(Route(a).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(a, new(other, b.Position, b.Medium)).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(new(start, a.Position, TraversalMedium.Gas), b).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(a, new(end, b.Position, TraversalMedium.Gas)).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(new(start, a.Position, a.Medium, 0), b).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(a, new(end, b.Position, b.Medium, 0)).CanResumeFirstLeg("floor", half));
+        Assert.False(Route(a, new(end, b.Position, b.Medium, NavigationAStarGuidePoint.SideViewGroundedBendOrdinal))
+            .CanResumeFirstLeg("floor", half));
+
+        static NavigationPlanarGuidePayload Route(params NavigationAStarGuidePoint[] points) =>
+            new(points, Fixed64.One, new NavigationAreaPolicyKey("ground", 1), 1, default);
+    }
+
+    [Fact]
     public void AStarHeading_ShouldAdvanceOneCoincidentWaypointPerCall()
     {
         using var context = CreateContext(PathAlgorithm.AStar, out PathQuery query);

@@ -178,7 +178,12 @@ public sealed partial class NavSteering2D
     private void CommitGuidance(Vector2d previousCenter, string? acceptedMapId, bool canSwim)
     {
         if (_guide is not NavigationGuideLease route)
+        {
+            // Movement while waiting must still use the ordinary moved-origin checks.
+            if (_interruptedLeg && Pose.Center != previousCenter)
+                _interruptedLeg = false;
             return;
+        }
         if (_actor.Medium != TraversalMedium.Solid)
         {
             CommitVolumeStep(route, acceptedMapId, canSwim);
@@ -241,7 +246,13 @@ public sealed partial class NavSteering2D
         {
             // Keep eligibility to recheck a partial step or a return connector, never its proof.
             bool interrupted = (_sideViewContinuesStage || _resumeSideView) && IsGrounded;
+            // A preview can already have traveled when its source goes stale at commit.
+            // An initial approach to the source has no such progress.
+            bool rejoin = _actor.Medium == TraversalMedium.Solid && !_heldTransition.HasValue
+                && !_requiresConnector && LastStepOutcome != NavigationStepOutcome.Deflected
+                && (_preparedPreview || _guide!.Value.CurrentStepIndex > 0);
             ReleaseGuide();
+            _interruptedLeg = rejoin;
             _resumeSideView = false;
             _sideViewContinuesStage = interrupted;
         }
@@ -251,6 +262,7 @@ public sealed partial class NavSteering2D
     {
         _guide?.Dispose();
         _guide = null;
+        _interruptedLeg = false;
         _resumePreview = false;
         _sideViewContinuesStage = false;
         ReleaseConnectorValidation();

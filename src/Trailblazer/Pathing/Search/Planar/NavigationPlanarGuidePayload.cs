@@ -8,6 +8,7 @@
 using System;
 using FixedMathSharp;
 using GridForge.Grids;
+using Trailblazer.Navigation;
 
 namespace Trailblazer.Pathing;
 
@@ -33,6 +34,24 @@ internal class NavigationPlanarGuidePayload : NavigationAStarPayload
     }
 
     internal override long RetainedBytes => MeasureBytes(GuidePoints.Length, TransitionInstructions.Length);
+
+    // Only the strict interior of one ordinary Solid sweep inherits its proof.
+    // Bends, seams and action anchors still require the usual exact acceptance.
+    internal bool CanResumeFirstLeg(string mapId, Vector2d accepted)
+    {
+        if (GuidePoints.Length < 2)
+            return false;
+        ref readonly var from = ref GuidePoints[0];
+        ref readonly var to = ref GuidePoints[1];
+        if (from.TransitionOrdinal != NavigationAStarGuidePoint.OrdinaryOrdinal
+            || to.TransitionOrdinal != NavigationAStarGuidePoint.OrdinaryOrdinal
+            || from.Medium != TraversalMedium.Solid || to.Medium != TraversalMedium.Solid
+            || from.Address.MapId != mapId || to.Address.MapId != mapId)
+            return false;
+        var start = from.Position.ToVector2d();
+        var end = to.Position.ToVector2d();
+        return accepted != start && accepted != end && PlanarMotion.IsOnSegment(start, end, accepted);
+    }
 
     internal static long MeasureBytes(int points, int transitions = 0, bool regional = false) =>
         GetMaximumRetainedBytes(points, transitions, 0, 0) + SnapshotBytes

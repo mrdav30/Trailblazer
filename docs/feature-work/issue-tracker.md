@@ -22,21 +22,32 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-198 - Planar reversal after a live edit
-
-**P2, investigating.** A top-down or side-view walker can turn back
-half a cell when its regional Flow guide goes stale. On `5184875d`
-and `614fe355` (Release, .NET 10) use [the D5 line](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#planar-trips-and-live-edits)
-at 16 Hz. Schedule X = 0 toward X = 18 with radius three and accept
-½ unit per frame. After reaching ½ on frame two, suppress cell 18
-before frame three. The walker returns to zero before moving forward
-to 15. Editing one frame later at X = 1 avoids the reversal.
-
-Check whether reacquisition can prove a legal forward join from
-the accepted pose in both modes. Preserve support, action order and
-the fallback to a legal anchor when that proof fails.
+No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-198 - Planar reversal after a live edit
+
+**Fixed 2027-01-01 (P2).** On `5184875d`, `614fe355` and `894216bb`
+(Release, .NET 10), schedule regional Flow on [the D5 line](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#planar-trips-and-live-edits)
+at 16 Hz. Start at X = 0, target 18 with radius three and accept ½ unit
+per frame. Suppress cell 18 before frame three. Both planar modes walked
+from ½ back to zero to accept the new guide's first anchor. Editing one
+frame later at X = 1 avoided the reversal.
+
+[Steering](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Guidance.cs)
+can now resume inside a fresh same-map Solid segment. The [lease](../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarGuideLease.cs)
+checks the first leg and advances only its own source cursor. Reopen if
+[accepted progress](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.AcceptedMotion.cs)
+reverses on that segment, or a [moved rider or bend](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Joins.cs)
+skips the checked return.
+
+Replayed 64 walkers cycling X = 0…7, with no local forces. Run Scheduled
+A* and Flow in both modes through standalone steering and Navigator.
+Suppress X = 18 on each frame 3…16 in separate runs, plus an unedited
+control. Backward steps fell from 1,730 to zero over 120 trips. All
+7,680 walkers arrived at X = 15. Last arrival improved by up to three
+frames in 58 trips and tied in 62.
 
 ### TRB-Issue-199 - A default map loses untouched cells after an overlay
 

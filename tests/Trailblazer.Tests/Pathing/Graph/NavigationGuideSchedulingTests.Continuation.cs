@@ -3,7 +3,6 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
-using Trailblazer.Tests.Navigation.Steering;
 using Xunit;
 
 namespace Trailblazer.Tests.Pathing.Graph;
@@ -45,16 +44,18 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
-    [InlineData(10, NavigationGuideStatus.Success)]
-    [InlineData(9, NavigationGuideStatus.BudgetExceeded)]
+    [InlineData(10, NavigationGuideStatus.Success, false)]
+    [InlineData(9, NavigationGuideStatus.BudgetExceeded, false)]
+    [InlineData(10, NavigationGuideStatus.Success, true)]
+    [InlineData(9, NavigationGuideStatus.BudgetExceeded, true)]
     public void PromotedBuilderPaysForAllExpandedNodesAndLeavesEarlierLeaseUsable(
-        int maxNodes, NavigationGuideStatus expected)
+        int maxNodes, NavigationGuideStatus expected, bool regional)
     {
         using var context = CreateContext(PathAlgorithm.FlowField, out var line,
             new NavigationSchedulingSettings(nodeStepLimit: 1), cells: 10);
-        var budget = new NavigationWorkBudget(4096, 2, maxNodes, 4096, 4096, 0, 0, 0, 0, 0, 0);
+        var budget = new NavigationWorkBudget(4096, regional ? 16 : 2, maxNodes, 4096, 4096, 0, 0, 0, 0, 0, 0);
         var far = new PathQuery(line.Start, line.End, line.Agent, line.AreaPolicy, line.Traversal,
-            line.Algorithm, budget, false);
+            line.Algorithm, budget, false, arrivalRadius: regional ? Fixed64.One : null);
         using var first = Schedule(context, FromCell(far, 6));
         using var last = Schedule(context, far);
         Complete(context, first);
@@ -65,7 +66,7 @@ public sealed partial class NavigationGuideSchedulingTests
         Assert.Equal(maxNodes, Diagnostics(context, line.Algorithm).ExpandedNodes);
         Assert.True(first.TryTakeFlowField(out var result));
         using var guide = result!.Value;
-        Assert.Equal((Fixed64)3, guide.OriginIntegrationCost);
+        Assert.Equal(regional ? Fixed64.Two : (Fixed64)3, guide.OriginIntegrationCost);
         Assert.Equal(0, context.Guides.Scheduler.RetainedFlowProofBytes);
     }
 
@@ -185,19 +186,71 @@ public sealed partial class NavigationGuideSchedulingTests
         return context;
     }
 
-    [Fact]
-    public void GoalRegionsStillBuildTheirOwnSeedSet()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RegionalOffersKeepEachStartAndExtendFromAllGoals(bool steering)
     {
-        using var context = CreateContext(PathAlgorithm.FlowField, out var line, cells: 10);
+        using var context = CreateRegionWorld(PathAlgorithm.FlowField, out var line,
+            pacing: new NavigationSchedulingSettings(operationStepLimit: 1, nodeStepLimit: 1));
+        var center = new NavigationEndpoint(FromCell(line, 1).Start.Position, "road");
+        var region = new PathQuery(line.Start, center, line.Agent, line.AreaPolicy, line.Traversal,
+            line.Algorithm, line.Budget, false, arrivalRadius: Fixed64.One);
+        // The region covers cells 60–62. Submit offsets from cell 60.
+        using var near = Submit(-1);
+        using var middle = Submit(-2);
+        using var far = Submit(6);
+
+        using var early = TakeRegion(context, near);
+        Assert.Equal(Fixed64.One, early.Cost);
+        Assert.Equal(NavigationGuideStatus.Pending, middle.Status);
+        using var next = TakeRegion(context, middle);
+        Assert.Equal(Fixed64.Two, next.Cost);
+        Assert.NotNull(far.FlowProof);
+        using var last = TakeRegion(context, far);
+        // The far walker approaches from the right, so its closest goal is 62.
+        Assert.Equal((Fixed64)4, last.Cost);
+        Assert.Equal(NavigationGuideStatus.Success, early.Status);
+        var work = Diagnostics(context, line.Algorithm);
+        Assert.Equal(3, work.SharedCoverageMisses);
+        Assert.Equal(11, work.ExpandedNodes);
+        // Three goals, three starts and a fresh start for each promotion.
+        Assert.Equal(8, work.EndpointCandidates);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedFlowProofBytes);
+
+        NavigationGuideRequest Submit(int offset)
+        {
+            var query = FromCell(region, offset);
+            if (!steering)
+                return Schedule(context, query);
+            var attempt = new NavigationAdmissionAttempt(null);
+            Assert.Equal(NavigationGuideStatus.Pending, context.Guides.Scheduler.Schedule(query,
+                out var ticket, NavigationGuideRequestFlavor.NavigatorGraphOnly, ref attempt));
+            return ticket!;
+        }
+    }
+
+    [Fact]
+    public void RegionalOffersRecheckAWaitingStartAfterPublication()
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var line,
+            new NavigationSchedulingSettings(operationStepLimit: 1), cells: 10);
         var region = new PathQuery(line.Start, line.End, line.Agent, line.AreaPolicy, line.Traversal,
             line.Algorithm, line.Budget, false, arrivalRadius: Fixed64.One);
-        using var first = Schedule(context, FromCell(region, 7));
+        using var near = Schedule(context, FromCell(region, 7));
+        using var middle = Schedule(context, FromCell(region, 4));
         using var far = Schedule(context, region);
-        Complete(context, far);
-        Assert.True(far.TryTakeFlowField(out var result));
-        using var guide = result!.Value;
-        Assert.Equal((Fixed64)8, guide.OriginIntegrationCost);
-        Assert.Equal(13, Diagnostics(context, line.Algorithm).ExpandedNodes);
+        for (int i = 0; i < 128 && far.FlowProof == null; i++)
+            context.Simulate();
+        Assert.NotNull(far.FlowProof);
+
+        RegionEdit(context, "scheduled", NavigationCellOverlayOperation.Suppress(default));
+        using var next = TakeRegion(context, middle);
+        Assert.Equal((Fixed64)4, next.Cost);
+        for (int i = 0; i < 128 && far.Status == NavigationGuideStatus.Pending; i++)
+            context.Simulate();
+        Assert.Equal(NavigationGuideStatus.InvalidStart, far.Status);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedFlowProofBytes);
     }
 
     [Fact]

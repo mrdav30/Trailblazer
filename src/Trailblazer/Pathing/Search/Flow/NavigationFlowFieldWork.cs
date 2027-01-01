@@ -764,12 +764,14 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
 
     private bool TryBeginSearch()
     {
+        // Capture seed dependencies before the first regional goal, including
+        // when seeding spans multiple frames.
+        _continuation?.Begin(_query!, _workspace.EndpointWorkspace.Dependencies);
         if (_query!.Goals.Count > 0)
         {
             _stage = Stage.SeedGoals;
             return true;
         }
-        _continuation?.Begin(_query, _workspace.EndpointWorkspace.Dependencies);
         if (!TrySeedGoal(_query.End))
         {
             Finish(NavigationFlowFieldStatus.CapacityExceeded);
@@ -820,7 +822,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         if (!requiresWorldStamp)
             return;
         _requiresWorldStamp = true;
-        if (_continuation != null && _stage is Stage.Search or Stage.ResetSearch)
+        if (_continuation != null && _stage is Stage.Search or Stage.ResetSearch or Stage.SeedGoals)
             _continuation.RequiresWorldStamp = true;
     }
 

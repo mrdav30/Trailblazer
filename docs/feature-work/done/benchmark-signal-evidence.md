@@ -223,6 +223,77 @@ the complete frame containing each peak alongside typical frame time.
 | [World capacity](../../benchmarking.md#query-slot-reservation) | Query slots versus readers, retained memory and two-world peak |
 | [Warm identical orders](#trb-benchmark-070---identical-warm-spatial-flow-orders) | Shared checkouts, validation, collection and disposal for A* and Flow |
 
+## Regional Flow offers
+
+### TRB-Benchmark-084 - Repeated offers of short regional fields
+
+Replay [D5's 1,000 readers](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#a-thousand-independent-readers)
+on `eb5ad78f` and its pinned siblings, Windows x64, .NET 10 Release.
+Use the same temporary driver with 128 reusable entries, 32 endpoint
+checks, 8,192 lookups and 96 operations per frame. Run both orders
+with arrival radius three and again with an exact destination. Count
+transfers to the host, before any movement.
+
+| Forward, radius three | Candidate checks | Expanded nodes | Evaluated edges | First / median / last frame |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 23,607 | 41,681 | 860,182 | 13 / 1,669 / 4,911 |
+| Remember starts only | 1,086 | 41,681 | 860,182 | 13 / 1,669 / 4,911 |
+| Continue search only | 23,607 | 1,415 | 29,198 | 13 / 821 / 1,426 |
+| Both | 1,086 | 1,415 | 29,198 | 13 / 821 / 1,426 |
+
+All four cases published 52 fields. Each short field still had to
+qualify each waiting reader. The 22,572 misses explain the original
+checks on top of 1,000 starts and 35 destination candidates. Now only
+51 promotions need another start check. Reversing submission cut the
+last frame from 572 to 199 with the same first transfer on 118, four
+builds and 1,038 checks instead of 1,087. Exact Flow kept its transfer
+order and frames (12 / 1,472 forward, 117 / 208 reversed).
+
+Hold all leases together. Follow every field, release, suppress a cell
+on the distant map and repeat. Both orders agreed with Immediate on
+all costs and terminals, with 18 distinct regional finishes.
+All 366,132 sample positions, targets and goal flags matched the baseline. Reissue
+took 54 frames, zero builds and zero bytes in the scheduler frames.
+At 32 MiB of active capacity instead of 512 MiB the original forward
+and reverse transfer sequences returned. No proof or lease survived
+drain.
+
+Measure `Simulate` and `LateSimulate` on the calling thread, excluding
+ticket submission, collection and sampling. Alternate the two builds
+across four launch pairs. With default tiering and four logical CPUs,
+take the median of the final four of ten waves in each process and
+then the median across launches. Use fresh worlds for cold fields.
+Pinning the JIT and the simulation to one CPU in short launches
+distorted even the unchanged exact control. Six pairs with tiering off
+also cut cold field cycles by 78% forward and 62% reversed.
+
+| Cold regional field | Total cycles | Frame p99 | Frame allocations |
+| --- | ---: | ---: | ---: |
+| Forward | 1,002M → 185M | 110 → 98 µs | 9,519,720 → 9,076,680 B |
+| Reverse | 112M → 42M | 84.5 → 101.5 µs | 729,008 → 446,384 B |
+
+The first forward reissue after a distant edit took 3.97 → 4.11 ms
+across 54 frames. Reverse reissue was mixed. Repeat with tiering off
+and 20 more reissues per world after four settling waves. Across four
+launches with two worlds per case, neither 64 nor 1,000 readers showed
+a consistent increase. Keep the capacity checks.
+
+The forward wave used at most
+578,560 B of logical admission allowance at frame boundaries. The
+pool charged 3,246,048 → 3,247,272 B for live fields. Each extension
+counts a second array header (24 B) for the new rows. The earlier
+rows remain shared.
+
+Repeat the [64-walker gate](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#what-the-host-sees)
+with and without a group. All 32 runs kept first movement. Twelve
+finished sooner and 20 tied. Closing the gate in reverse order moved
+the last start from 76 to 18 and the last arrival with default forces
+from 291 to 202. All paths with zero local weights matched after
+removing waits. With steering, six trips changed final positions.
+Forward gate closure needed just one field. The ungrouped zero-weight
+control allocated 1,416 B more on first use. Across all four forward
+gate-closure configurations the difference ranged from 1,368 to 4,560 B.
+
 ## Closed Signals
 
 ### TRB-Benchmark-076 - Shared A* checkout validation

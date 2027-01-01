@@ -471,18 +471,23 @@ with a margin of ½ can reuse the field without expanding another node.
 A walker that needs coverage through 5 requires the entire group at
 cost 5, even if its own start already appears in the field.
 
-If a second walker needs a longer field, the first can start moving
-right away. For an exact destination the scheduler can resume the
-reverse search where it stopped and publish a new field. Earlier leases
-keep their rows and their original coverage. Each new builder still
-needs enough query budget to reach that cost from scratch. Goal regions
-use ordinary acquisition after a miss. [Planar Flow](#planar-scheduling-rules)
-can resume at an individual start because it returns a route to one walker.
+The first walker can start moving as soon as its field is ready.
+For both exact destinations and arrival radii, the scheduler can
+continue the reverse search to reach a farther walker. It publishes a
+new field and leaves earlier leases intact. Each walker still needs
+enough query budget to reach its cost from scratch.
 
-The scheduler can remember a waiting walker's own resolved endpoints
-across misses. It checks each field independently. A graph change,
-workspace reuse or tight storage can mean doing work again. Switching
-off the reusable cache still allows a live cohort to continue a search.
+For example, two walkers can approach opposite sides of a doorway.
+While the second waits, the scheduler can remember its start and
+check it against each new field. If it needs a longer field, the
+scheduler checks its start again and uses the full set of legal goals.
+Each walker can finish on the side closest to its own approach.
+
+A graph or world change ends reuse of that search. Another query using
+the workspace or tight storage can also force a restart. Switching off
+the reusable cache still allows a live cohort to continue a search.
+[Planar Flow](#planar-scheduling-rules) returns an individual route
+and starts a fresh search for a different origin with an arrival radius.
 
 Every successful member has an independent lease, cursor, medium and pending
 action. Ordinary A*/Flow cache hits and pinned followers certify their

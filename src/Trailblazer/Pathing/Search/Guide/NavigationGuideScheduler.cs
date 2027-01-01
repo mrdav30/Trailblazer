@@ -350,9 +350,13 @@ internal sealed partial class NavigationGuideScheduler
         }
         if (request.Algorithm == PathAlgorithm.FlowField)
         {
+            // A follower only needs its own endpoints to check a published field.
+            // A promoted builder needs the full ordered region, even on a cold restart.
+            if (!_sharedAdmission && request.Query.ArrivalRadius.HasValue)
+                DropProof(request);
             NavigationFlowQueryStatus status = _context.Pathing.NavigationFlowAdmissionGate.Begin(request.Query, out _flowWork,
                 scheduled: true, sharedSource: _sharedAdmission ? _source : null,
-                ticket: _cohortCount > 1 && !_flowReuseDisabled && !request.Query.ArrivalRadius.HasValue ? request : null,
+                ticket: _cohortCount > 1 && !_flowReuseDisabled ? request : null,
                 controller: request.IsSteering ? request : null);
             if (status != NavigationFlowQueryStatus.Pending)
             {

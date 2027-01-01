@@ -28,14 +28,15 @@ Follow the [work order](feature-work-overview.md#active-coordination).
 
 ### TRB-Benchmark-084 - Repeated offers of short regional fields
 
-**High.** In [D5's 1,000-reader run](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#a-thousand-independent-readers)
-on `614fe355`, forward spatial Flow checked 23,607 candidates
-and finished on frame 4,911. Reversing needed 1,087 and finished
-on 572 but delayed first transfer from 13 to 118. Isolate repeated
-start admission across successive builds. Compare retaining a proved
-start with the [exact Flow controls](#trb-benchmark-068---cold-flow-crowd-starts).
-Preserve early transfers, per-reader budget and capacity checks and
-stop reuse across publication.
+**High. Candidate verified 2027-01-01.** In the [1,000-reader comparison](done/benchmark-signal-evidence.md#trb-benchmark-084---repeated-offers-of-short-regional-fields),
+remembering starts cut candidate checks from 23,607 to 1,086.
+Continuing the reverse search cut expansions from 41,681 to 1,415.
+First transfer stayed on frame 13 and last moved from 4,911 to 1,426.
+Each builder still admits the full goal set.
+Review the first-use storage, reverse frame p99 and first reissue
+after publication before accepting the change. Further reductions
+in the 22,572 misses must preserve early answers, per-reader budgets,
+lease pressure and publication checks.
 
 <a id="trb-benchmark-079"></a>
 

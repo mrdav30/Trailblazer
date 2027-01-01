@@ -227,6 +227,21 @@ public sealed class NavigationSpatialArrivalRegionTests
         var start = new Vector3d(Fixed64.Zero, -Fixed64.Quarter, Fixed64.Zero);
         var query = CreateQuery(start, start + new Vector3d(3, 0, 0), PathAlgorithm.FlowField,
             medium, media, Fixed64.One);
+        var closer = query.WithStartState(start + Vector3d.Right, medium);
+        Assert.Equal(NavigationGuideStatus.Pending, context.Guides.Schedule(closer, out var first));
+        using var near = first!;
+        Assert.Equal(NavigationGuideStatus.Pending, context.Guides.Schedule(query, out var second));
+        using var far = second!;
+        for (int i = 0; i < 64 && far.Status == NavigationGuideStatus.Pending; i++)
+            context.Simulate();
+        Assert.True(near.TryTakeFlowField(out var prefix));
+        using var early = prefix!.Value;
+        Assert.True(far.TryTakeFlowField(out var extended));
+        using var field = extended!.Value;
+        Assert.Equal(Fixed64.One, early.OriginIntegrationCost);
+        Assert.Equal(Fixed64.Two, field.OriginIntegrationCost);
+        Assert.Equal(4, context.Pathing.NavigationFlowAdmissionGate.PayloadCache.AcquisitionDiagnostics.ExpandedNodes);
+
         Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var result));
         using var lease = result!.Value;
         var other = new NavigationAreaPolicy(new NavigationAreaPolicyKey("other", 1),
@@ -234,6 +249,8 @@ public sealed class NavigationSpatialArrivalRegionTests
         var operation = new NavigationAreaPolicyCommitOperation(other, 3, context.FrameCount + 1);
         Assert.True(context.Pathing.Admit(operation));
         GuidedPathTestScene.AdvanceUntilApplied(context, operation.Receipt);
+        Assert.Equal(NavigationGuideStatus.Stale, early.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, field.Status);
         Assert.Equal(NavigationGuideStatus.Stale, lease.Status);
     }
 

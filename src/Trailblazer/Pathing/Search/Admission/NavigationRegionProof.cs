@@ -27,6 +27,7 @@ internal sealed class NavigationRegionProof
     private int _pageCount;
     private int _componentCount;
 
+    internal bool MissingCandidateSlot { get; private set; }
     internal bool HasGoals => _count != 0;
     internal bool Matches(in PathQuery query) => _query.MatchesDestination(query);
 
@@ -43,6 +44,7 @@ internal sealed class NavigationRegionProof
     {
         _goals.AsSpan(0, _count).Clear();
         _count = 0;
+        MissingCandidateSlot = false;
         _pageCount = 0;
         _components.AsSpan(0, _componentCount).Clear();
         _componentCount = 0;
@@ -76,7 +78,8 @@ internal sealed class NavigationRegionProof
         return true;
     }
 
-    internal void Save(ArraySegment<NavigationResolvedEndpoint> goals, NavigationWorkMeter meter, ref int remaining)
+    internal void Save(ArraySegment<NavigationResolvedEndpoint> goals, bool missingCandidateSlot,
+        NavigationWorkMeter meter, ref int remaining)
     {
         int copies = goals.Count + _pageCount + _componentCount;
         if (copies > remaining)
@@ -85,6 +88,7 @@ internal sealed class NavigationRegionProof
         remaining -= copies;
         _charge = NavigationWorkMeter.Difference(_charge, meter.RemainingBudget);
         goals.AsSpan().CopyTo(_goals);
+        MissingCandidateSlot = missingCandidateSlot;
         _count = goals.Count;
     }
 

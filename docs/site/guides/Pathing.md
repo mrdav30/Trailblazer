@@ -441,14 +441,18 @@ already in the queue. Different starts are fine. Match the algorithm,
 destination, body, traversal, policy and field settings. Every order needs
 enough budget to scan the region on its own, even on a cache hit.
 
+You can map just the walkable floor of a taller grid. Walkers can
+share the scan even when the arrival radius reaches cells with no map
+slot. A new slot could add a closer goal, so guides from a scan that
+found a missing slot go stale on the next graph publication, even for
+a distant edit. See [regional guide validity](MapPublication.md#cache-and-lease-effects).
+
 Publication or a change in the underlying world discards the scans.
-Existing guides follow their own [validity rules](#status-and-staleness).
-Large or partially mapped regions can require another scan. The first
-walker also needs enough lookup credits left in one frame to save the
-scan. Once saved, other walkers can copy the goals over several frames.
-Cancelling a different order mid-scan leaves the completed scan available
-to the rest of the queue. Collect results promptly. Several can become
-ready together.
+A scan can be too large to share. The first walker also needs enough
+lookup credits left in one frame to save it. Other walkers can copy
+the goals over several frames. Cancelling a different order mid-scan
+leaves the completed scan available to the rest of the queue. Collect
+results promptly. Several can become ready together.
 
 ### Ordering, capacity and latency
 

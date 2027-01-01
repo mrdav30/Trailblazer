@@ -62,11 +62,13 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SharedRegionRescansWhenPublicationOrWorldChangesBetweenStarts(bool changeWorld)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void SharedRegionRescansWhenPublicationOrWorldChangesBetweenStarts(bool changeWorld, bool hole)
     {
-        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road,
+        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road, hole: hole,
             pacing: new NavigationSchedulingSettings(operationStepLimit: 1));
         using var first = Schedule(context, road);
         using var next = Schedule(context, FromCell(road, 1));
@@ -81,7 +83,7 @@ public sealed partial class NavigationGuideSchedulingTests
             RegionEdit(context, "far", NavigationCellOverlayOperation.Suppress(default));
 
         using var b = TakeRegion(context, next);
-        Assert.Equal(changeWorld ? NavigationGuideStatus.Stale : NavigationGuideStatus.Success, a.Status);
+        Assert.Equal(changeWorld || hole ? NavigationGuideStatus.Stale : NavigationGuideStatus.Success, a.Status);
         Assert.Equal(Fixed64.Two, b.Cost);
         Assert.Equal(10, Diagnostics(context, road.Algorithm).EndpointCandidates);
     }
@@ -93,9 +95,12 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(3, 6, 1, true)]
     [InlineData(3, 10, 1, false)]
     [InlineData(3, 64, 1, false)]
-    public void SharedRegionPreflightsCapacityAndResumesCopies(int pages, int lookups, int candidates, bool publish)
+    [InlineData(3, 6, 1, false, true)]
+    [InlineData(3, 6, 1, true, true)]
+    public void SharedRegionPreflightsCapacityAndResumesCopies(int pages, int lookups, int candidates, bool publish,
+        bool hole = false)
     {
-        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road);
+        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road, hole: hole);
         var store = context.Pathing.NavigationGraphStore;
         var workspace = new NavigationEndpointWorkspace(2, pages, 2, 8);
         var rays = new NavigationRayWorkspace(2, pages, 2, 16, 16);
@@ -125,15 +130,17 @@ public sealed partial class NavigationGuideSchedulingTests
                     Assert.Equal(0, store.ActiveLeaseCount);
                     return;
                 }
-                // Charge each of the four goals, two pages and one component once.
-                Assert.Equal(admission.Meter.LookupProbes + 7, spent + 64 - slice.LookupRemaining);
+                // Charge each goal, two pages and one component once.
+                Assert.Equal(admission.Meter.LookupProbes + (hole ? 6 : 7), spent + 64 - slice.LookupRemaining);
             }
             Assert.Equal(NavigationQueryAdmissionStatus.Success, admission.Status);
             using var result = admission.Result;
             // The reader already touched page zero. A conservative miss still
             // fits two pages after normal first-touch deduplication.
             Assert.Equal(i == 0 ? 5 : candidates, admission.Meter.EndpointCandidates);
-            Assert.Equal(4, result.Goals.Count);
+            Assert.Equal(hole ? 3 : 4, result.Goals.Count);
+            Assert.True(result.RequiresWorldStamp);
+            Assert.Equal(hole, result.RequiresGraphVersion);
             for (int goal = 0; goal < result.Goals.Count; goal++)
                 Assert.Equal(new NavigationCellAddress("road", new VoxelIndex(63 + goal, 0, 0)), result.Goals[goal].Address);
             Assert.Equal(2, workspace.PageCount);
@@ -143,19 +150,68 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void SharedRegionWithAMissingSlotKeepsEachGuideBoundToTheGraph(PathAlgorithm algorithm, bool sparse)
+    {
+        using var context = CreateRegionWorld(algorithm, out var road, hole: true, sparse: sparse);
+        // Start beyond the first field and change the budget so the second
+        // build must carry its own dependencies, even for Flow.
+        var follower = new PathQuery(FromCell(road, -1).Start, road.End, road.Agent, road.AreaPolicy,
+            road.Traversal, algorithm, new NavigationWorkBudget(4095, 128, 128, 1024, 128, 0, 0, 0, 256, 256, 0),
+            false, arrivalRadius: road.ArrivalRadius);
+        using var first = Schedule(context, road);
+        using var next = Schedule(context, follower);
+        using var a = TakeRegion(context, first);
+        using var b = TakeRegion(context, next);
+        Assert.Equal((Fixed64)3, a.Cost);
+        Assert.Equal((Fixed64)4, b.Cost);
+        var work = Diagnostics(context, algorithm);
+        Assert.Equal(2, work.BuildStarts);
+        Assert.Equal(6, work.EndpointCandidates);
+
+        RegionEdit(context, "far", NavigationCellOverlayOperation.Suppress(default));
+        Assert.Equal(NavigationGuideStatus.Stale, a.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, b.Status);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void SharedRegionSkipsLayeredAndUnslottedScans(bool layered)
+    public void SharedRegionRechecksMissingSlotsWhenTheMapChanges(bool insert)
     {
-        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road, hole: !layered);
-        if (layered)
-        {
-            var layer = new GridConfiguration(new Vector3d(200, 0, 0), new Vector3d(201, 0, 0));
-            Assert.True(context.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "lower", 1), out _));
-            Assert.True(context.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "upper", 2), out _));
+        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road, hole: true,
+            pacing: new NavigationSchedulingSettings(operationStepLimit: 1));
+        using var first = Schedule(context, road);
+        using var next = Schedule(context, FromCell(road, insert ? 6 : 1));
+        using var a = TakeRegion(context, first);
+        Assert.Equal(NavigationGuideStatus.Pending, next.Status);
+        RegionEdit(context, "road", insert
+            ? NavigationCellOverlayOperation.Set(new VoxelIndex(66, 0, 0), GuidedPathTestScene.Cell(TraversalMedia.Solid))
+            : NavigationCellOverlayOperation.Suppress(new VoxelIndex(63, 0, 0)));
+        Assert.Equal(NavigationGuideStatus.Stale, a.Status);
+        for (int frame = 0; frame < 64 && next.Status == NavigationGuideStatus.Pending; frame++)
             context.Simulate();
-            context.LateSimulate();
+        Assert.Equal(insert ? NavigationGuideStatus.Success : NavigationGuideStatus.NoPath, next.Status);
+        Assert.Equal(10, Diagnostics(context, road.Algorithm).EndpointCandidates);
+        if (insert)
+        {
+            using var b = TakeRegion(context, next);
+            Assert.Equal(Fixed64.Zero, b.Cost);
         }
+    }
+
+    [Fact]
+    public void SharedRegionSkipsLayeredScans()
+    {
+        using var context = CreateRegionWorld(PathAlgorithm.AStar, out var road);
+        var layer = new GridConfiguration(new Vector3d(200, 0, 0), new Vector3d(201, 0, 0));
+        Assert.True(context.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "lower", 1), out _));
+        Assert.True(context.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "upper", 2), out _));
+        context.Simulate();
+        context.LateSimulate();
         using var first = Schedule(context, road);
         using var next = Schedule(context, FromCell(road, 1));
         using var a = TakeRegion(context, first);
@@ -194,7 +250,9 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(HexOrientation.FlatTop, 1)]
     [InlineData(HexOrientation.PointyTop, 34)]
     [InlineData(HexOrientation.FlatTop, 34)]
-    public void SharedRegionPreservesTightHexProbeLimits(HexOrientation orientation, int lookups)
+    [InlineData(HexOrientation.PointyTop, 512, true)]
+    [InlineData(HexOrientation.FlatTop, 512, true)]
+    public void SharedRegionPreservesTightHexProbeLimits(HexOrientation orientation, int lookups, bool wide = false)
     {
         using var context = TrailblazerWorldContext.CreateOwned(settings:
             PlanarSchedulingTestSettings.Create(new NavigationSchedulingSettings(lookupStepLimit: lookups)));
@@ -212,9 +270,12 @@ public sealed partial class NavigationGuideSchedulingTests
         var agent = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Zero),
             Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         var end = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, index), "hex");
+        // The wider box visits seven columns on two layers. Only the
+        // center on the lower layer has a slot. Each reader pays one start.
+        int required = wide ? 15 : 2;
         using var leader = Schedule(context, Query(16));
-        using var tight = Schedule(context, Query(2));
-        using var reader = Schedule(context, Query(8));
+        using var tight = Schedule(context, Query(required));
+        using var reader = Schedule(context, Query(wide ? 32 : 8));
         using var a = TakeRegion(context, leader);
         using var b = TakeRegion(context, tight);
         using var c = TakeRegion(context, reader);
@@ -223,12 +284,12 @@ public sealed partial class NavigationGuideSchedulingTests
         Assert.Equal(a.Cost, c.Cost);
         // Neither an exact candidate budget nor a frame boundary
         // prevents completing the trailing, non-output hex probes.
-        Assert.Equal(lookups == 1 ? 6 : 4, Diagnostics(context, PathAlgorithm.AStar).EndpointCandidates);
+        Assert.Equal(lookups == 1 ? required * 3 : required + 2, Diagnostics(context, PathAlgorithm.AStar).EndpointCandidates);
 
         PathQuery Query(int candidates) => new(end, end, agent, policy,
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.AStar,
             new NavigationWorkBudget(512, candidates, 128, 1024, 128, 0, 0, 0, 256, 256, 0), false,
-            arrivalRadius: Fixed64.Quarter);
+            arrivalRadius: wide ? (Fixed64)3 : Fixed64.Quarter);
     }
 
     [Theory]
@@ -294,11 +355,13 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
-    [InlineData(PathAlgorithm.AStar)]
-    [InlineData(PathAlgorithm.FlowField)]
-    public void SharedRegionChargesTheFullLogicalBudgetOfEachOrder(PathAlgorithm algorithm)
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void SharedRegionChargesTheFullLogicalBudgetOfEachOrder(PathAlgorithm algorithm, bool hole)
     {
-        using var context = CreateRegionWorld(algorithm, out var query);
+        using var context = CreateRegionWorld(algorithm, out var query, hole: hole);
         // One start and the four in-bounds destination addresses (63 through 66).
         using var leader = Schedule(context, query);
         using var shortScan = Schedule(context, Limited(4096, 4));

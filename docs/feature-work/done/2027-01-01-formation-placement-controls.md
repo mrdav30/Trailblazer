@@ -121,9 +121,9 @@ Every row took ten A* builds and 324 expansions or four Flow builds
 and 36 expansions. Restricting the agent profile to Solid alone also
 repeated the floor-only results. [Endpoint resolution](../../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs)
 marks an absent slot because an insertion could add another legal goal.
-That prevents saving the scan for the next reader. Investigate
-[same-publication reuse](../benchmark-signal-hardening-backlog.md#trb-benchmark-088)
-without relaxing invalidation.
+On this baseline that also prevented saving the scan. See the
+[#088 replay](benchmark-signal-evidence.md#partially-mapped-goal-regions)
+for the same room with sharing and the original invalidation rules.
 
 ## Pursuit and stop distance
 

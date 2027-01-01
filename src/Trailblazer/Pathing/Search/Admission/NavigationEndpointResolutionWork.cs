@@ -192,6 +192,9 @@ internal sealed class NavigationEndpointResolutionWork
         if (!_region.Replay(_workspace, ref remaining, ref _goalCount))
             return false;
 
+        // A missing slot is stable for this scan, but a later insertion
+        // can add a goal without changing any of the recorded pages.
+        _missingCandidateSlot = _region.MissingCandidateSlot;
         _region = null;
         Result = _workspace.Goals[0];
         _cursorComplete = true;
@@ -208,8 +211,7 @@ internal sealed class NavigationEndpointResolutionWork
         // page before qualification. Closed components can hide eligible goals.
         canValidateRegionByPage = !_missingCandidateSlot && HasStableRegionScope;
         var goals = new ArraySegment<NavigationResolvedEndpoint>(_workspace.Goals, 0, _goalCount);
-        if (canValidateRegionByPage)
-            _region?.Save(goals, _meter, ref remaining);
+        _region?.Save(goals, _missingCandidateSlot, _meter, ref remaining);
         _goalCount = 0;
         return goals;
     }

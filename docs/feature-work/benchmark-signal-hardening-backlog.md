@@ -22,31 +22,17 @@ correctness defects.
 
 ## Active Signals
 
-<a id="trb-benchmark-089"></a>
-
-### TRB-Benchmark-089 - Immediate planar retries with a full reader pool
-
-**High, verified pending storage review.** [F1 retry measurements](done/benchmark-signal-evidence.md#immediate-planar-retries)
-confirmed 872 repeated searches per step at 1,000 orders. Immediate
-steering now checks the live start, world and exact reservation before
-rebuilding. No unchanged wait repeated a search. Fixed search and payload
-limits end the order. Review 8 B per session and 80 B per temporary
-payload wait against 1,064–1,096 B saved per waiting actor per step.
-Recheck if a released reader sits unused or repeated live edits dominate.
-
 <a id="trb-benchmark-088"></a>
 
 ### TRB-Benchmark-088 - Repeated regional scans on partially authored volumes
 
-**Medium.** In [F1’s ten-worker room](done/2027-01-01-formation-placement-controls.md#repeated-regional-admission)
-on `ab238102`, Scheduled Flow took 3,211 candidate checks and started
-the last walker on frame 103. With explicit Gas-only exclusions it
-took 299 checks and started the last on 13. Both expanded 36 nodes.
-A* also repeated work. An absent slot prevents saving the regional
-scan. Test sharing within the same graph and raw world sequence only.
-Preserve candidate order, per-reader charges, bounded storage and
-invalidation on insertion, removal and publication. Compare sparse
-and dense grids, both hex orientations and the existing #081 controls.
+**Medium, verified pending cost review.** [Sharing within one publication](done/benchmark-signal-evidence.md#partially-mapped-goal-regions)
+on `0f493911` plus the change cut candidate checks from 2,470 to 265
+for Scheduled A* and 3,211 to 271 for Flow. The last of ten walkers
+started on frame 15 / 12 instead of 80 / 103. A missing slot still
+binds every resulting guide to its original graph. Review [peak frames](done/benchmark-signal-evidence.md#pacing-the-crowd)
+and first-use storage. Recheck if partial maps rescan within the same
+queue and publication despite sufficient credits and buffer space.
 
 <a id="trb-benchmark-090"></a>
 
@@ -91,6 +77,19 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-089"></a>
+
+### TRB-Benchmark-089 - Immediate planar retries with a full reader pool
+
+**Resolved 2027-01-01 (high, `0f493911`).** [F1 retry measurements](done/benchmark-signal-evidence.md#immediate-planar-retries)
+confirmed 872 repeated searches per step at 1,000 orders. Immediate
+steering now checks the live start, world and exact reservation before
+rebuilding. No unchanged wait repeated a search. Fixed search and payload
+limits end the order. The accepted cost was 8 B per session and
+80 B per temporary payload wait. Each waiting actor saved 1,064–1,096 B
+per step. [#090](#trb-benchmark-090) covers the first search.
+Reopen if a released reader sits unused or repeated live edits dominate.
 
 <a id="trb-benchmark-081"></a>
 

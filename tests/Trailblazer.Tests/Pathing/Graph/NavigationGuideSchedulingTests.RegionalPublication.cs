@@ -1,5 +1,6 @@
 using FixedMathSharp;
 using GridForge.Configuration;
+using GridForge.Grids.Storage;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
 using Xunit;
@@ -249,14 +250,26 @@ public sealed partial class NavigationGuideSchedulingTests
 
     private static TrailblazerWorldContext CreateRegionWorld(PathAlgorithm algorithm, out PathQuery query,
         bool lowCeiling = false, bool hole = false, NavigationSchedulingSettings? pacing = null,
-        int? concurrentQueries = null)
+        int? concurrentQueries = null, bool sparse = false)
     {
         var settings = PlanarSchedulingTestSettings.Create(pacing ?? NavigationSchedulingSettings.Default,
             concurrentQueries: concurrentQueries);
         var context = TrailblazerWorldContext.CreateOwned(settings: settings);
-        var road = new GridConfiguration(Vector3d.Zero, new Vector3d(66, 0, 0));
+        var road = new GridConfiguration(Vector3d.Zero, new Vector3d(66, 0, 0),
+            layout: new GridLayout(sparse ? GridStorageKind.Sparse : GridStorageKind.Dense));
         var far = new GridConfiguration(new Vector3d(100, 0, 0), new Vector3d(101, 0, 0));
-        Assert.True(context.World.TryAddGrid(road, out _));
+        // Sparse storage includes the candidate at 66 even if the map
+        // omits its slot. Leave the unused stretch of road unallocated.
+        int firstCell = sparse ? 56 : 0;
+        if (sparse)
+        {
+            var indices = new VoxelIndex[67 - firstCell];
+            for (int x = 0; x < indices.Length; x++)
+                indices[x] = new VoxelIndex(firstCell + x, 0, 0);
+            Assert.True(context.World.TryAddGrid(road, indices, out ushort _));
+        }
+        else
+            Assert.True(context.World.TryAddGrid(road, out _));
         Assert.True(context.World.TryAddGrid(far, out _));
         Assert.True(road.TryNormalize(out var binding));
         Assert.True(far.TryNormalize(out var other));
@@ -264,7 +277,7 @@ public sealed partial class NavigationGuideSchedulingTests
         var cell = GuidedPathTestScene.Cell(TraversalMedia.Solid);
         var low = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
             Fixed64.Zero, Fixed64.One, Fixed64.Eighth);
-        for (int x = 0; x <= (hole ? 65 : 66); x++)
+        for (int x = firstCell; x <= (hole ? 65 : 66); x++)
             builder.AddCell(new VoxelIndex(x, 0, 0), lowCeiling && x >= NavigationSemanticPage.SlotCount ? low : cell);
         var policy = new NavigationAreaPolicyKey("walk", 1);
         GuidedPathTestScene.PublishMapAndPolicy(context, builder.Build(), 1, OverlayReplacementPolicy.Clear,

@@ -2,6 +2,120 @@
 
 Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
+## Partially mapped goal regions
+
+For [#088](../benchmark-signal-hardening-backlog.md#trb-benchmark-088),
+repeat the [ten-worker room](2027-01-01-formation-placement-controls.md#repeated-regional-admission)
+before and after the change on `0f493911` with the [#081 stack](#crowd-baselines).
+Use Scheduled spatial Navigators, radius three, no movement group and no
+physical response. Compare the same starts and map within each row.
+
+| Grid | Algorithm | Candidate checks | Last start | Last arrival |
+| --- | --- | ---: | ---: | ---: |
+| Volume, floor only | A* | 2,470 → 265 | 80 → 15 | 118 → 60 |
+| Volume, floor only | Flow | 3,211 → 271 | 103 → 12 | 150 → 62 |
+| Single layer, floor only | A* | 500 → 59 | 18 → 9 | 58 → 54 |
+| Single layer, floor only | Flow | 650 → 62 | 23 → 6 | 74 → 56 |
+
+The first walker still moved on frame 10 in the volume and frame four
+on the single layer. Every A* trip took ten builds and 324 expansions.
+Flow took four builds and 36 expansions. Authoring Gas-only exclusions
+already allowed sharing. Those four controls kept their original results.
+All eight cases matched across Release and ReleaseLean. For the
+[#081 controls](../../benchmarking.md#whole-crowd-replays), compare
+one baseline Release run, two candidate Release runs and one Lean run.
+All 38 trip replays, 12 sparse transfer cases and four identical-order
+cases matched, including individual starts and arrivals where reported.
+Use these runs for outcomes only. Other tests ran concurrently.
+
+A missing slot can become a goal on a later publication without touching
+a recorded page. The [scheduler](../../../src/Trailblazer/Pathing/Search/Admission/NavigationRegionWindow.cs)
+can still reuse a completed scan within the original queue, graph version
+and GridWorld change sequence. Each reader pays for the whole logical
+scan and inherits the missing-slot flag. Its guide still expires on any
+graph publication. The [regressions](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionSharing.cs)
+cover independent builds, ordered copies across frames, short budgets,
+world changes, insertion, suppression and both hex orientations.
+
+### What ten walkers cost
+
+In a disposable Release host, alternate six pairs of fresh processes.
+For each of 26 rounds use a new world per case, then repeat with new
+walkers on the same world. Time submission through the last arrival,
+including all commits and late steps. Use `Stopwatch` and Windows
+thread cycles. Take the median of rounds 17–26 per launch, then the
+median time or paired cycle change across launches.
+
+Run each row below with A* then Flow. Follow each dense room with its
+Gas-filled control. For sparse storage allocate X = 0…21, Z = 0…11 at
+local Y indices 0…2 in the original volume. For alternating orders
+change the destination of odd zero-based walkers to (13, 4) on the
+same floor. Keep the original submission order.
+
+| First trip in each world | A* ms | A* cycles | Flow ms | Flow cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Volume | 6.00 → 5.63 | −6.0% | 4.65 → 3.27 | −29.6% |
+| Single layer | 5.20 → 5.24 | +1.3% | 3.38 → 3.08 | −9.1% |
+| Sparse volume | 6.39 → 5.90 | −7.3% | 4.86 → 3.35 | −30.7% |
+| Alternating destinations | 6.81 → 6.23 | −8.2% | 5.91 → 4.88 | −17.3% |
+
+Single-layer A* ranged from −3.1% to +2.1%. The filled controls varied
+by up to 2.5% either way. The first volume A* trip in each process,
+including first use, took 185 ms on both builds to the nearest millisecond.
+The sparse replay matched the dense volume frame for frame. Earlier
+starts can change how walkers dodge. All ten arrived, but without physics
+all 45 pairs still overlapped in the single-destination room. Keep the
+[placement controls](2027-01-01-formation-placement-controls.md#contact-and-capacity).
+
+### First use and steady work
+
+Measure current-thread allocation separately. Pre-size the host sets
+for crossings and arrival positions to ten before submission. Without
+that control one extra distinct position could grow a set by 664 B.
+Run six rounds of four trips per world, taking the last three rounds.
+The first A* volume trip allocated 316,072 → 316,872 B during the
+frames, consistent with five additional [160 B readers](#world-memory)
+in use together. Flow stayed at 321,968 B. Alternating two partially
+mapped destinations can now use the existing second [scan buffer](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#spatial-replay).
+Each buffer measured 3,024 B on both builds. First-trip allocation rose
+3,664 B for alternating A* and 3,024 B for alternating Flow. Across
+all six cases, subsequent trips matched at 4,320 B for A* and 7,120 B
+for Flow, including submission.
+
+For direct requests, schedule the ten orders before stepping, collect
+and release every ready guide each frame and hash the ten raw costs
+in submission order. A warm batch allocated 3,600 B on both builds.
+In the initial six pairs, run 301 batches per case in the same order
+as the trips. After the floor-only volume, the fully mapped control
+took 171% more cycles for A* and 108% more for Flow. The two builds
+had just done very different amounts of work. Four pairs with a common
+warmup reduced the differences but still ran partial maps first.
+
+Repeat six pairs starting with ten rounds of the fully mapped volume,
+then the fully mapped layer, then the two floor-only maps. Use a fresh
+world per algorithm per round. Record batch one and batches 242–301.
+All 9,516 recorded hashes matched. Compare timings for the last 60.
+In the tenth volume control, cycles differed by +1.8% / +1.4% (A* / Flow),
+with both signs across launches. The layer differed by +1.9% / +1.8%.
+The floor-only volume saved 83% / 84% and the layer saved 70% each.
+Match prior work when timing controls. The short mixed sequence
+remains sensitive to warmup.
+
+### Pacing the crowd
+
+The median of first-trip peak frame times rose from 237 to 307 µs
+for A* and 131 to 134 µs for Flow in the volume. On the second trip
+the peaks went from 81 to 174 µs and 62 to 102 µs. More orders can
+finish admission in the same frame.
+
+To trade some of the earlier starts for smaller peaks, repeat with
+`operationStepLimit` set to 4, 8 or 16 instead of 96. In three launches
+use rounds 25–36 of 36, pre-sizing the host sets as above. At eight
+operations the first A* peak fell from 304 to 277 µs, with the last
+start on frame 23 instead of 15. Flow fell from 130 to 121 µs and
+started the last walker on 26 instead of 12. Keep the limit a host
+choice. Measure peaks on the host’s own workload.
+
 ## Immediate planar retries
 
 For [#089](../benchmark-signal-hardening-backlog.md#trb-benchmark-089),

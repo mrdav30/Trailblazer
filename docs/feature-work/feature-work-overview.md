@@ -22,8 +22,8 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Investigate [repeated regional scans](benchmark-signal-hardening-backlog.md#trb-benchmark-088)
-before the [formation placement prototype](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+Profile [the first planar searches](benchmark-signal-hardening-backlog.md#trb-benchmark-090)
+separately from [formation placement](2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls).
 Choose places early and test switching from a shared approach near the goal.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)

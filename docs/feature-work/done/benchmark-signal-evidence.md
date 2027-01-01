@@ -225,6 +225,64 @@ the complete frame containing each peak alongside typical frame time.
 
 ## Closed Signals
 
+### TRB-Benchmark-086 - Baseline publication storage
+
+**Decision.** Each default discovery binds exactly one grid generation.
+Use GridForge’s `AdvanceCoveredVoxelIndices` to fill the existing index
+buffer. Filter planar layers in place before the single baseline capture.
+Charge both sides of a closed face and absent sparse cells. Keep the same
+generation check, stale discard and per-frame limits.
+
+**Setup.** Repeat [world-memory-capture 3](../../benchmarking.md#world-memory-and-replacement)
+with concurrent GC off on Windows x64, .NET 10.0.16. Compare Trailblazer
+`baad2ba3` and its GridForge pin `cfb494fb` with both changes together.
+At two search slots and 128 readers per pool, setup fell from 27,361,408
+to 18,448,480 B. Release and ReleaseLean matched across all 60 new setup
+samples. The 8,912,928 B saving includes the 65,536-element full-address
+array and its owner’s reference. The remaining index array costs 1,048,600 B. Median retained bytes for two live worlds fell from
+54,722,464 to 36,896,608. A 256-address staging buffer used 18,483,328 B
+at setup and needed up to 256 snapshot entries per full scan.
+
+**Publication.** In a temporary Release harness, rotate the three builds
+over six launches each. Discard four warmups and measure seven fresh
+worlds per scene per launch. With concurrent GC off, admit a default Gas
+map at the origin, collect, wait for finalizers and collect again before
+timing complete `Simulate` and `LateSimulate` pairs until materialized.
+This isolates publication after setup. A live host can see different GC costs.
+Compare per-frame probes, receipt frame and ordered physical indices.
+All three matched, including total frame allocations. Values below are
+median elapsed milliseconds summed over the listed frames.
+
+| Grid | Probes | Frames | Original | 256 at a time | Indices |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense 8 × 8 | 64 | 2 | 0.37 | 0.37 | 0.37 |
+| Dense 48 × 48 | 2,304 | 8 | 14.23 | 14.35 | 13.98 |
+| Sparse 256 × 256, 256 present | 65,536 | 2 | 9.31 | 8.26 | 6.94 |
+| Same, 257 probes per frame | 65,536 | 257 | 13.51 | 11.94 | 12.76 |
+| Sparse 256 × 256, empty | 65,536 | 2 | 4.64 | 3.59 | 2.21 |
+| Pointy hex | 1,134 | 5 | 7.33 | 7.51 | 7.38 |
+| Flat hex | 1,134 | 5 | 7.33 | 7.49 | 7.20 |
+| Top-down shared face | 4,608 | 2 | 2.88 | 2.86 | 2.73 |
+| Side-view shared face | 4,608 | 2 | 2.81 | 2.80 | 2.73 |
+
+Seed sparse addresses at `(x, 0, 13*x % 256)`. Hex bounds end at
+`(79, 0, 79)` with unit radius and height. Both planar grids use
+48 × 2 × 48 cells, layer 1 at Y = ½. Small dense and hex differences
+varied across launches. Chunking edged ahead in the split trial, where
+the work allowance itself already limited each call.
+
+**Provider control.** Twelve repeated full scans per sample of the empty
+grid with reused storage took 6.40 million thread cycles per scan before,
+5.30 million for full addresses after and 2.11 million for indices.
+All allocated 0 B after warmup. Medians cover six launches of ten samples.
+Only a probe with no output space needs to retain a full pending hit.
+
+**Revisit under live edits.** A pre-existing restart may repeat seed work
+if the world changes between enumeration and physical capture. The rebuild
+clears its identity while the cursor can still hold an old run. Force that
+interleaving and measure seed passes before changing when discovery begins.
+Stale output must still be discarded.
+
 ### TRB-Benchmark-087 - Default search capacity
 
 **Decision.** Reserve two search slots on attachment. The
@@ -470,11 +528,11 @@ Cutting nodes to 1,024 and A* points to 2,047 saved 10,911,744 B.
   Prove exclusive ownership during worker overlap and teardown before
   adopting the layout.
 - [#086](../benchmark-signal-hardening-backlog.md#trb-benchmark-086).
-  `NavigationGraphRuntime` allocates 65,536 entries each for
+  At the #080 baseline, `NavigationGraphRuntime` allocated 65,536 entries each for
   `GridCoveredAddress` (136 B) and `VoxelIndex` (16 B). The baseline
   rebuild consumes only indices after layer selection. Lowering only
   `MaxBaselineAddresses` to 1,024 saved 9,805,824 B at setup but would
-  leave less work per frame for large publications. Target the full-address copy first.
+  leave less work per frame for large publications. [Compact output](#trb-benchmark-086---baseline-publication-storage) kept the original allowance.
 - A diagnostic world with one batch item, search, reader per pool,
   snapshot lease, ticket (1,024 descriptor bytes), map per workspace,
   endpoint page, component, node, guide point and entry per ray buffer

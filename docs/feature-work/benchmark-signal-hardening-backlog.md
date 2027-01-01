@@ -24,18 +24,6 @@ correctness defects.
 
 Follow the [work order](feature-work-overview.md#active-coordination).
 
-<a id="trb-benchmark-086"></a>
-
-### TRB-Benchmark-086 - Reduce baseline publication storage
-
-**Medium.** [#080](done/benchmark-signal-evidence.md#world-memory) found
-9,961,520 B of address buffers per default world. Only voxel indices
-reach baseline capture. Compare a small covered-address buffer filled
-in chunks against compact output from GridForge for a single generation.
-Keep the same per-frame probe and output limits, layer filtering, stale
-discard and capture boundaries. Measure setup and full publication frames
-on rectangular and hex maps, including sparse misses and planar seams.
-
 <a id="trb-benchmark-081"></a>
 
 ### TRB-Benchmark-081 - Repeatable full-crowd baselines
@@ -75,6 +63,7 @@ condition holds.
 
 | Investigation | What would justify another run |
 | --- | --- |
+| [Baseline discovery restart](done/benchmark-signal-evidence.md#trb-benchmark-086---baseline-publication-storage) | A world edit between enumeration and capture causes a second seed pass. Count repeated seed probes before changing restart timing. |
 | [Cold Flow starts #068](#trb-benchmark-068---cold-flow-crowd-starts) | A bounded way to overlap endpoint checks with search can preserve early answers, submission order and competition for the last lease. Compare the 65-ticket and 1,008-ticket crowds against host pacing. |
 | [Joining nearby A* routes](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route) | A bounded join preserves cold failures, ties, dependencies and work charges on hits and misses. Revisit [tail storage](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#why-keep-flat-points) only if long unsimplified routes dominate retained bytes. |
 | [Field repair #072](#trb-benchmark-072---large-flow-fields-after-publication) | A candidate covers [reads beyond returned rows](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#why-repair-stays-experimental), fits the new start's budget and beats fresh builds under cache pressure. |
@@ -83,6 +72,16 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-086"></a>
+
+### TRB-Benchmark-086 - Reduce baseline publication storage
+
+**Resolved 2027-01-01 (medium).** [Single-generation output](done/benchmark-signal-evidence.md#trb-benchmark-086---baseline-publication-storage)
+removed 8,912,928 B per default world, keeping the 65,536-probe allowance.
+Nine scenes matched probe schedules, materialized addresses and frame
+allocations. Reopen if publication must combine generations in one pass
+or the remaining 1 MiB index buffer dominates small worlds.
 
 <a id="trb-benchmark-087"></a>
 

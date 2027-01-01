@@ -7,7 +7,6 @@
 
 using System;
 using GridForge.Grids;
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
@@ -43,7 +42,6 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     private bool _materializedStartsAutomaticSeamLifecycle;
     private NavigationAutomaticSeamLifecycleWork? _lifecycleWork;
     private readonly VoxelIndex[] _baselineAddressScratch;
-    private readonly GridCoveredAddress[] _baselineCoveredAddressScratch;
     private int _publicationEventCount;
     private int _lifecycleEventCount;
     private int _publicationBlockedScopeCount;
@@ -116,8 +114,6 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         _priorBlockedScopes = new NavigationGridChangeScope[settings.OperationLimits.MaxMaps];
         _baselineCaptures = new NavigationGridBaselineCapture[settings.OperationLimits.MaxMaps];
         _baselineAddressScratch = new VoxelIndex[_maintenanceBudget.MaxBaselineAddresses];
-        _baselineCoveredAddressScratch =
-            new GridCoveredAddress[_maintenanceBudget.MaxBaselineAddresses];
         _affectedMapOrdinals = new int[settings.OperationLimits.MaxMaps];
         _affectedMapStamps = new int[settings.OperationLimits.MaxMaps];
         _publishCandidate = PublishPendingCandidate;
@@ -476,7 +472,6 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
             _baselineCaptures,
             ref _baselineRebuilds,
             _baselineAddressScratch,
-            _baselineCoveredAddressScratch,
             _deferredScopes,
             out _snapshotDeferredScopeCount,
             out _snapshotDeferAll,
@@ -760,7 +755,6 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
                 maximumBytes,
                 maximumPages,
                 _baselineAddressScratch,
-                _baselineCoveredAddressScratch,
                 out _,
                 out _);
             totalBytes = checked(totalBytes - beforeBytes + rebuild.RetainedBytes);

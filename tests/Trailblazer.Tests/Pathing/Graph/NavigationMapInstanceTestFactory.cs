@@ -1,6 +1,5 @@
 using System;
 using GridForge.Grids;
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
 
@@ -34,7 +33,6 @@ internal static class NavigationMapInstanceTestFactory
         NavigationMapInstance composed = ComposeDetached(state, previous, instanceVersion);
         int capacity = Math.Max(composed.AddressCount, composed.Map.GridBinding.AddressCount);
         var addresses = new VoxelIndex[capacity];
-        var coveredAddresses = new GridCoveredAddress[capacity];
         var rebuild = new NavigationBaselineRebuild(composed);
         for (int frame = 0; frame < 4_096; frame++)
         {
@@ -45,7 +43,6 @@ internal static class NavigationMapInstanceTestFactory
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                coveredAddresses,
                 out NavigationGridBaselineCapture capture,
                 out bool completed);
             if (completed)

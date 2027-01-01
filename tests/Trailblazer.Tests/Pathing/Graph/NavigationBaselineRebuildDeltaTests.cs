@@ -98,7 +98,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out _);
         var rebuild = new NavigationBaselineRebuild(source);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
 
         rebuild.Advance(
             world,
@@ -107,7 +106,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture seedCapture,
             out bool seedCompleted).Should().Be(source.DynamicSlotCount);
         seedCompleted.Should().BeFalse();
@@ -144,7 +142,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture retryCapture,
             out bool retryCompleted).Should().Be(source.DynamicSlotCount,
                 "stale finalization must restart from the retained default seed rather than append the prior batch");
@@ -750,7 +747,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
         grid.TryAddVoxel(replacementPhysical, out _).Should().BeTrue();
         var rebuild = new NavigationBaselineRebuild(source);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
         NavigationGridBaselineCapture capture = default;
         bool completed = false;
 
@@ -763,7 +759,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                covered,
                 out capture,
                 out completed);
         }
@@ -796,7 +791,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out VoxelIndex authored);
         var rebuild = new NavigationBaselineRebuild(source);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
 
         int firstConsumed = rebuild.Advance(
             world,
@@ -805,7 +799,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             maximumPersistentPages: 1,
             addresses,
-            covered,
             out NavigationGridBaselineCapture firstCapture,
             out bool firstCompleted);
 
@@ -821,7 +814,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture retryCapture,
             out bool retryCompleted);
 
@@ -845,7 +837,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out _,
             out _);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
         var reference = new NavigationBaselineRebuild(source);
 
         reference.Advance(
@@ -855,7 +846,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out _,
             out bool referenceCompleted).Should().Be(1);
 
@@ -870,7 +860,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             exactRetainedBytes - 1,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture rejectedCapture,
             out bool rejectedCompleted).Should().Be(1);
         rejectedCompleted.Should().BeFalse();
@@ -886,7 +875,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             exactRetainedBytes,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture exactCapture,
             out bool exactCompleted).Should().Be(1);
         exactCompleted.Should().BeFalse();
@@ -1135,7 +1123,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
         using var world = new GridWorld();
         NavigationMapInstance source = CreateAuthoredSource(world, out _);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
         var reference = new NavigationBaselineRebuild(source);
 
         reference.Advance(
@@ -1145,7 +1132,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture referenceCapture,
             out bool referenceCompleted).Should().Be(1);
 
@@ -1161,7 +1147,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             maximumRetainedBytes: exactRetainedBytes - 1,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture rejectedCapture,
             out bool rejectedCompleted).Should().Be(1);
 
@@ -1176,7 +1161,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out _,
             out _).Should().Be(0,
                 "a rejected retained prefix stays fail-closed for its owning rebuild");
@@ -1189,7 +1173,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             exactRetainedBytes,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture exactCapture,
             out bool exactCompleted).Should().Be(1);
         exactCompleted.Should().BeTrue();
@@ -1208,7 +1191,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out VoxelIndex authored);
         var rebuild = new NavigationBaselineRebuild(source);
         var addresses = new VoxelIndex[3];
-        var covered = new GridCoveredAddress[3];
 
         rebuild.Advance(
             world,
@@ -1217,7 +1199,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture seedCapture,
             out bool seedCompleted).Should().Be(source.DynamicSlotCount);
 
@@ -1234,7 +1215,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             maximumRetainedBytes: seedRetainedBytes,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture rejectedCapture,
             out bool rejectedCompleted).Should().BeGreaterThan(0);
 
@@ -1256,7 +1236,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
         authoredWorld.TryRemoveGrid(authoredGrid).Should().BeTrue();
 
         var addresses = new VoxelIndex[2];
-        var covered = new GridCoveredAddress[2];
         var authoredRebuild = new NavigationBaselineRebuild(authored);
         authoredRebuild.Advance(
             authoredWorld,
@@ -1265,7 +1244,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out NavigationGridBaselineCapture authoredCapture,
             out bool authoredCompleted).Should().Be(1);
 
@@ -1294,7 +1272,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                covered,
                 out defaultCapture,
                 out defaultCompleted);
         }
@@ -1329,7 +1306,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
         PersistentStringMap<NavigationBaselineRebuild> rebuilds =
             PersistentStringMap<NavigationBaselineRebuild>.Empty;
         var addresses = new VoxelIndex[8];
-        var covered = new GridCoveredAddress[8];
         var deferred = new NavigationGridChangeScope[1];
         var ordinals = new int[1];
         var stamps = new[] { 1 };
@@ -1351,7 +1327,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             captures,
             ref rebuilds,
             addresses,
-            covered,
             deferred,
             out _,
             out bool deferAll,
@@ -1388,7 +1363,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             maxDependencyEntries: 1);
         var captures = new NavigationGridBaselineCapture[1];
         var addressScratch = new VoxelIndex[1];
-        var coveredScratch = new GridCoveredAddress[1];
         var ordinals = new int[1];
         var stamps = new int[1];
         int stamp = 0;
@@ -1411,7 +1385,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             captures,
             ref rebuilds,
             addressScratch,
-            coveredScratch,
             System.Array.Empty<NavigationGridChangeScope>(),
             out int deferredCount,
             out bool deferAll,
@@ -1447,7 +1420,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             captures,
             ref rebuilds,
             addressScratch,
-            coveredScratch,
             deferred,
             out deferredCount,
             out deferAll,
@@ -1484,7 +1456,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             maxExplicitEdges: 8,
             maxDependencyEntries: 8));
         var addressScratch = new VoxelIndex[baselineAddressCapacity];
-        var coveredScratch = new GridCoveredAddress[baselineAddressCapacity];
         var deferred = new NavigationGridChangeScope[1];
         var ordinals = new int[1];
         var stamps = new int[1];
@@ -1505,7 +1476,6 @@ public sealed class NavigationBaselineRebuildDeltaTests
             captures,
             ref rebuilds,
             addressScratch,
-            coveredScratch,
             deferred,
             out _,
             out _,

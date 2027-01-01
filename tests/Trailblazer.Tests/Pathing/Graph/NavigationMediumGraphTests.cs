@@ -425,6 +425,55 @@ public sealed class NavigationMediumGraphTests
                 "runtime and structural resolution share the exact known-medium contract");
     }
 
+    [Theory]
+    [InlineData(NavigationMode2D.TopDown)]
+    [InlineData(NavigationMode2D.SideView)]
+    public void PlanarDefaultDiscovery_ShouldChargeBothFacesAndKeepOnlyPresentLayerIndices(NavigationMode2D mode)
+    {
+        MaintenanceWorkBudget defaults = TrailblazerWorldContextSettings.Default.MaintenanceBudget;
+        var budget = new MaintenanceWorkBudget(
+            defaults.MaxConsumedEnvelopes, maxBaselineAddresses: 7, defaults.MaxOverlaySlots,
+            defaults.MaxComponentNodes, defaults.MaxSeamCandidateProbes, defaults.MaxExplicitEdges,
+            defaults.MaxDependencyEntries, defaults.MaxSurfaceComponentEdges);
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned(
+            settings: CreateSettings(budget));
+        GridConfiguration configuration = new(
+            Vector3d.Zero, new Vector3d(1, 1, 3), layout: new GridLayout(GridStorageKind.Sparse));
+        var first = new VoxelIndex(0, 1, 0);
+        var middle = new VoxelIndex(0, 1, 3);
+        var last = new VoxelIndex(1, 1, 3);
+        context.World.TryAddGrid(configuration, new[] { default(VoxelIndex), first, middle, last }, out _)
+            .Should().BeTrue();
+        NavigationMapCommitOperation install = AdmitMap(context,
+            new NavigationMapBuilder("map", configuration)
+                .SetPlanarLayer(mode, 1, Fixed64.Half)
+                .SetDefaultCell(GasCell)
+                .Build(), sequence: 1);
+
+        // The first slice ends inside the selected layer. A hole and the other
+        // face both cost a probe, but neither can appear in the published map.
+        foreach (int probes in new[] { 0, 7, 7, 2 })
+        {
+            context.Simulate();
+            context.LateSimulate();
+            context.Pathing.NavigationMaintenanceMeter.BaselineAddresses.Should().Be(probes);
+            using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+            NavigationMapInstance instance = lease.Graph.GetInstance(0);
+            if (probes != 2)
+            {
+                instance.IsMaterialized.Should().BeFalse();
+                continue;
+            }
+
+            instance.IsMaterialized.Should().BeTrue();
+            var indices = new VoxelIndex[instance.AddressCount];
+            int page = 0, offset = 0;
+            instance.CopyCanonicalAddressChunk(ref page, ref offset, indices);
+            indices.Should().Equal(first, middle, last);
+        }
+        install.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+    }
+
     [Fact]
     public void SparseDefaultDiscovery_OneBelowBudget_ShouldNeverPublishAPartialStateSet()
     {
@@ -509,7 +558,6 @@ public sealed class NavigationMediumGraphTests
         grid.TryAddVoxel(addedIndex, out _).Should().BeTrue();
         var rebuild = new NavigationBaselineRebuild(source);
         var addresses = new VoxelIndex[1];
-        var covered = new GridCoveredAddress[1];
         NavigationGridBaselineCapture capture = default;
         bool completed = false;
 
@@ -522,7 +570,6 @@ public sealed class NavigationMediumGraphTests
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                covered,
                 out capture,
                 out completed);
             completed.Should().BeFalse();
@@ -536,7 +583,6 @@ public sealed class NavigationMediumGraphTests
             long.MaxValue,
             int.MaxValue,
             addresses,
-            covered,
             out capture,
             out completed);
         completed.Should().BeFalse(
@@ -551,7 +597,6 @@ public sealed class NavigationMediumGraphTests
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                covered,
                 out capture,
                 out completed);
         }
@@ -2061,7 +2106,6 @@ public sealed class NavigationMediumGraphTests
     {
         int capacity = source.Map.GridBinding.AddressCount;
         var addresses = new VoxelIndex[capacity];
-        var covered = new GridCoveredAddress[capacity];
         var rebuild = new NavigationBaselineRebuild(source);
         for (int frame = 0; frame < 64; frame++)
         {
@@ -2072,7 +2116,6 @@ public sealed class NavigationMediumGraphTests
                 long.MaxValue,
                 int.MaxValue,
                 addresses,
-                covered,
                 out NavigationGridBaselineCapture capture,
                 out bool complete);
             if (complete)

@@ -8,7 +8,6 @@
 using System;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
@@ -32,7 +31,6 @@ internal sealed partial class NavigationWorldGraph
         NavigationGridBaselineCapture[] baselineCaptures,
         ref PersistentStringMap<NavigationBaselineRebuild> baselineRebuilds,
         Span<VoxelIndex> baselineAddressScratch,
-        Span<GridCoveredAddress> baselineCoveredAddressScratch,
         Span<NavigationGridChangeScope> deferredScopes,
         out int deferredScopeCount,
         out bool deferAll,
@@ -199,7 +197,6 @@ internal sealed partial class NavigationWorldGraph
                             maximumRebuildBytes,
                             maximumRebuildPages,
                             baselineAddressScratch,
-                            baselineCoveredAddressScratch,
                             out NavigationGridBaselineCapture completedCapture,
                             out bool completed);
                         rebuildRetainedBytes = checked(

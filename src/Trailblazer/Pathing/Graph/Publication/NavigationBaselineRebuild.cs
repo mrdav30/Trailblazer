@@ -185,7 +185,6 @@ internal sealed class NavigationBaselineRebuild
         long maximumRetainedBytes,
         int maximumPersistentPages,
         Span<VoxelIndex> addressScratch,
-        Span<GridCoveredAddress> coveredAddressScratch,
         out NavigationGridBaselineCapture capture,
         out bool completed)
     {
@@ -204,7 +203,6 @@ internal sealed class NavigationBaselineRebuild
                 maximumRetainedBytes,
                 maximumPersistentPages,
                 addressScratch,
-                coveredAddressScratch,
                 out capture,
                 out completed);
         }
@@ -329,7 +327,6 @@ internal sealed class NavigationBaselineRebuild
         long maximumRetainedBytes,
         int maximumPersistentPages,
         Span<VoxelIndex> addressScratch,
-        Span<GridCoveredAddress> coveredAddressScratch,
         out NavigationGridBaselineCapture capture,
         out bool completed)
     {
@@ -392,13 +389,11 @@ internal sealed class NavigationBaselineRebuild
         ReadOnlySpan<GridCoveredAddressGeneration> input = _coveredGenerationBound
             ? ReadOnlySpan<GridCoveredAddressGeneration>.Empty
             : MemoryMarshal.CreateReadOnlySpan(ref _coveredGeneration, 1);
-        int outputLimit = Math.Min(
-            maximumAddresses,
-            Math.Min(addressScratch.Length, coveredAddressScratch.Length));
-        GridCoveredAddressCursorStatus status = world.AdvanceCoveredAddresses(
+        int outputLimit = Math.Min(maximumAddresses, addressScratch.Length);
+        GridCoveredAddressCursorStatus status = world.AdvanceCoveredVoxelIndices(
             cursor,
             input,
-            coveredAddressScratch,
+            addressScratch,
             lookupProbeLimit: _coveredGenerationBound ? 0 : 1,
             addressProbeLimit: maximumAddresses,
             outputLimit,
@@ -411,14 +406,20 @@ internal sealed class NavigationBaselineRebuild
         System.Diagnostics.Debug.Assert(!invalidated || outputCount == 0,
             "A stale covered-address cursor discards the run without emitting output.");
 
-        // A closed embedding plane can touch both layers at their shared face.
-        int selectedCount = 0;
-        for (int i = 0; i < outputCount; i++)
+        // A closed plane can touch two layers. Compact the selected layer in place,
+        // preserving order and charging all probes, including the discarded face.
+        int selectedCount = outputCount;
+        if (planar is NavigationPlanarBinding layer)
         {
-            VoxelIndex index = coveredAddressScratch[i].VoxelIndex;
-            if (!planar.HasValue || index.y == planar.Value.LayerIndex)
-                addressScratch[selectedCount++] = index;
+            selectedCount = 0;
+            for (int i = 0; i < outputCount; i++)
+            {
+                VoxelIndex index = addressScratch[i];
+                if (index.y == layer.LayerIndex)
+                    addressScratch[selectedCount++] = index;
+            }
         }
+
         bool captured = false;
         GridNavigationBaseline? baseline = null;
         if (selectedCount > 0)

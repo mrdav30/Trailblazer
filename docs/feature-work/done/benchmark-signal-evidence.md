@@ -225,6 +225,111 @@ the complete frame containing each peak alongside typical frame time.
 
 ## Closed Signals
 
+### World memory
+
+For [#080](../benchmark-signal-hardening-backlog.md#trb-benchmark-080),
+use `debba18f` with its pinned siblings, Windows x64, .NET 10.0.16,
+default JIT, Release and ReleaseLean. Run the [slot capture](../../benchmarking.md#query-slot-reservation)
+and [world capture](../../benchmarking.md#world-memory-and-replacement)
+in separate processes. Keep eight snapshot slots. Counts below are bytes.
+Use `DOTNET_gcConcurrent=0` on the capture processes for the table.
+With normal background GC, attachment counters varied by up to 7,808 B
+and owned setup by up to 5,952 B. Keep normal GC for timing.
+
+| Concurrent searches | Attach, 128 readers | Owned, 100 | Owned, 128 | Owned, 500 | Owned, 1,000 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 25,171,488 | 25,154,296 | 25,181,064 | 25,536,696 | 26,014,696 |
+| 2 | 32,759,656 | 32,742,464 | 32,769,232 | 33,124,864 | 33,602,864 |
+| 4 | 47,935,992 | 47,918,800 | 47,945,568 | 48,301,200 | 48,779,200 |
+| 8 | 78,288,664 | 78,271,472 | 78,298,240 | 78,653,872 | 79,131,872 |
+
+Each column gives setup allocation at the stated limit **per pool**.
+Use 16 attachments and the median of three owned worlds for each setting.
+First A* and Flow requests allocated
+5,712 and 13,272 B respectively. Every mixed batch completed its
+admitted prefix at cost 15 per route. One extra slot costs 7,588,168 B
+(7.24 MiB, previously 7.41 MiB). Serial acquisition saves 53,117,176 B
+over eight slots but changes how many requests can be in flight.
+
+At one slot and one reader per pool, setup took 25,024,096 B.
+The first eight Flow readers also provision recovery storage up to the
+snapshot limit. Avoid extrapolating the higher reader counts down to one.
+
+**Replacement.** The default world retained 78,298,064 B through its
+first empty frame. The highest live checkpoint during overlap was
+156,596,128 B. Disposing the old context while keeping a reference
+left 156,441,720 B. Dropping that reference left 78,298,064 B. Dropping
+both returned to baseline and recreating one cost one world's storage.
+With 1,000 readers per pool, two worlds retained 52,029,040 B at one
+slot each or 158,263,392 B at eight. These are managed heap estimates
+after collection. Transient peaks between checkpoints and process
+working set are outside this measurement.
+
+**Filled pools.** For extra controls, use a disposable
+`Trailblazer.Benchmarks` consumer with concurrent GC off. Take the
+median of three warmed launches per profile. Allocate host arrays before
+the baseline, count synchronous current-thread allocations and force
+collections between live checkpoints. Use the [1,300-reader scene](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
+with the same 64-cell line. At each slot count, prime and release one
+lease per algorithm from 40 to 0. Hold 100, 128, 500 or 1,000 copies
+of **each** at once, sample Flow and check both costs are 40.
+The next request in each pool returned `CapacityExceeded`. Release all,
+repeat and verify no leases remain.
+
+- At eight slots and 1,000 readers the live checkpoints were 79,131,696 B
+  empty, 79,172,712 B published, 79,184,632 B primed and 79,344,472 B
+  filled. The last figure persisted after release. First checkout beyond
+  the prime allocated 160 B per extra A* reader and 0 B for Flow. The
+  second pass allocated 0 B across both pools.
+- A* charged 712 B and Flow 3,664 B of active payload regardless of
+  reader count. The cache and lease counters describe the same two
+  payloads here. Distinct routes can cost much more. Lowering both active
+  ceilings from 80 to 4 MiB left setup unchanged. From 100 to 1,000,
+  changing Flow alone added 956 B per reader at setup. Changing A* alone
+  added zero.
+- Repeat [#067](../benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch)
+  with four slots, eight A* and 1,300 Flow readers, 4 MiB per active pool,
+  300 tickets, 83,400 descriptor bytes and 64 operation and endpoint
+  credits each. Setup allocated 49,067,880 B (previously 49,206,832).
+  Hold 1,000 Immediate readers over 20 primed fields, then submit 300.
+  Live bytes rose from 49,183,232 to 49,291,232 while queued and returned
+  to 49,183,232 with all 1,300 held. Flow charged 73,280 B. Transfer
+  frames stayed at 1 / 15 / 29 / 30 / 30 (first, median, p95, p99, last).
+  Submission allocated 108,000 B. Acquisition of the warm fields,
+  collection frames and reacquisition allocated 0 B.
+
+**Where to save memory.** Measure constructor allocations separately
+after warmup. With map, page, component, covered address and interval
+limits of 16 / 512 / 512 / 4,096 / 4,096, one `NavigationRayWorkspace`
+allocated 2,790,448 B. Eight A* slots, eight Flow slots and a separate
+immediate workspace account for 47,437,616 B. Cutting both ray limits
+to 1,024 saved 34,480,128 B, but also reduced the work a ray can finish.
+Cutting nodes to 1,024 and A* points to 2,047 saved 10,911,744 B.
+
+- [#085](../benchmark-signal-hardening-backlog.md#trb-benchmark-085).
+  In a disposable build, pair A* slot `i` with Flow slot `N - 1 - i`
+  for equal workspace dimensions. Both gates admit prefixes with a
+  combined limit of N. Share only trace scratch, intervals, body scratch,
+  body cells and chain records. Keep dependency and search state private.
+  Setup fell by 2,703,976 B per slot to **56,666,432 B** for a default
+  world and 38,251,976 B for #067. Both profiles preserved mixed batch
+  counts and costs, filled-pool limits, warm reuse and transfer frames.
+  The mixed test holds simultaneous claims but advances on one thread.
+  Prove exclusive ownership during worker overlap and teardown before
+  adopting the layout.
+- [#086](../benchmark-signal-hardening-backlog.md#trb-benchmark-086).
+  `NavigationGraphRuntime` allocates 65,536 entries each for
+  `GridCoveredAddress` (136 B) and `VoxelIndex` (16 B). The baseline
+  rebuild consumes only indices after layer selection. Lowering only
+  `MaxBaselineAddresses` to 1,024 saved 9,805,824 B at setup but would
+  leave less work per frame for large publications. Target the full-address copy first.
+- A diagnostic world with one batch item, search, reader per pool,
+  snapshot lease, ticket (1,024 descriptor bytes), map per workspace,
+  endpoint page, component, node, guide point and entry per ray buffer
+  allocated 14,651,544 B. With one baseline address it used 4,690,224 B.
+  Other settings stayed at defaults. These limits isolate storage costs
+  and are too small for ordinary routes.
+
 ### TRB-Benchmark-079 - Registration-aware neighbor discovery
 
 For [#079](../benchmark-signal-hardening-backlog.md#trb-benchmark-079)

@@ -109,6 +109,34 @@ result must have the same expected cost of 15, and requests outside the admitted
 prefix must return `CapacityExceeded`.
 [TRB-Benchmark-010 results](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
 
+### World memory and replacement
+
+Use the same built host in a fresh process for each profile.
+
+```bash
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll world-memory-capture 3
+```
+
+Cross 1, 2, 4 and 8 concurrent searches with 1, 100, 128, 500 and 1,000
+readers **per pool**. All other settings stay at their defaults. After one
+warmup per combination, three samples produce 60 CSV rows. Compare medians.
+
+- `setup_bytes` counts current-thread allocations for one empty owned world,
+  including GridForge. The slot capture above attaches to an existing world.
+- The remaining columns estimate additional live managed bytes after forced
+  collections. Read left to right for one world, two worlds, both with the
+  old context disposed but still referenced, then the replacement alone.
+  All four use the same pre-creation baseline. Small differences can reflect
+  unrelated managed allocations.
+
+These checkpoints exclude map publication and actual guide payloads. They
+cannot measure transient peaks, OS working set or frame time. For close
+allocation comparisons, set `DOTNET_gcConcurrent=0` for the capture process
+only. Background GC can shift the current-thread counter by several KiB.
+Keep the host's usual GC configuration for timings. See the
+[world memory results](feature-work/done/benchmark-signal-evidence.md#world-memory)
+for filled pools, capacity checks and the 1,300-reader comparison.
+
 ### Native planar frames
 
 `navigation-planar-frame` uses a shared Trailblazer and Gravitas world at 16 Hz

@@ -24,8 +24,9 @@ instead of burying it in notes.
 
 Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
-   at current reader limits, then update the [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
+1. Reduce world memory in [search](benchmark-signal-hardening-backlog.md#trb-benchmark-085)
+   and [map publication](benchmark-signal-hardening-backlog.md#trb-benchmark-086),
+   then refresh the [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
 2. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
    Test ordinary rallies and pursuit before deciding whether to reserve distinct places.
 

@@ -21,7 +21,7 @@ internal static class NavigationQueryCapacityCapture
 
         Console.WriteLine("slots,sample,phase,allocated_bytes,elapsed_us,admitted,completed");
         int[] slotCounts = [1, 2, 4, 8];
-        var settings = Array.ConvertAll(slotCounts, SettingsFor);
+        var settings = Array.ConvertAll(slotCounts, slots => SettingsFor(slots));
         for (int sample = -3; sample < samples; sample++)
         {
             for (int ordinal = 0; ordinal < slotCounts.Length; ordinal++)
@@ -172,18 +172,18 @@ internal static class NavigationQueryCapacityCapture
             allowTransitions: false, new FlowFieldQueryOptions(Fixed64.Zero));
     }
 
-    private static TrailblazerWorldContextSettings SettingsFor(int slots)
+    internal static TrailblazerWorldContextSettings SettingsFor(int slots, int? readersPerPool = null)
     {
         var settings = TrailblazerWorldContextSettings.Default;
         var q = settings.QueryLimits;
         var query = new NavigationQueryLimits(q.MaxBatchItems, q.MaxBatchDescriptorBytes, slots,
             q.AStarWorkspaceMapCapacity, q.AStarWorkspaceEndpointPageCapacity, q.AStarWorkspaceComponentCapacity,
             q.AStarWorkspaceNodeCapacity, q.MaxAStarCacheEntries, q.MaxAStarReusablePayloadBytes,
-            q.MaxAStarSinglePayloadBytes, q.MaxAStarActivePayloadBytes, q.MaxAStarActivePayloadLeases,
+            q.MaxAStarSinglePayloadBytes, q.MaxAStarActivePayloadBytes, readersPerPool ?? q.MaxAStarActivePayloadLeases,
             q.FlowWorkspaceMapCapacity, q.FlowWorkspaceEndpointPageCapacity, q.FlowWorkspaceComponentCapacity,
             q.FlowWorkspaceNodeCapacity, q.RayWorkspaceCoveredAddressCapacity, q.RayWorkspaceTraceIntervalCapacity,
             q.AStarWorkspaceGuidePointCapacity, q.MaxFlowCacheEntries, q.MaxFlowReusablePayloadBytes,
-            q.MaxFlowSinglePayloadBytes, q.MaxFlowActivePayloadBytes, q.MaxFlowActivePayloadLeases);
+            q.MaxFlowSinglePayloadBytes, q.MaxFlowActivePayloadBytes, readersPerPool ?? q.MaxFlowActivePayloadLeases);
         return new TrailblazerWorldContextSettings(settings.OperationLimits, settings.MaintenanceBudget, settings.GuideSampleBudget,
             settings.MovementGroupPadding, settings.MaxIngressEntries, settings.MaxIngressBytes, settings.MaxActiveSnapshots,
             settings.MaxActiveSnapshotBytes, settings.MaxRetiredSnapshots, settings.MaxRetiredSnapshotBytes,

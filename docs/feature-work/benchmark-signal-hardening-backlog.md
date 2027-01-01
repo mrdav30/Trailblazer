@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-085`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-087`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -24,19 +24,30 @@ correctness defects.
 
 Follow the [work order](feature-work-overview.md#active-coordination).
 
-<a id="trb-benchmark-080"></a>
+<a id="trb-benchmark-085"></a>
 
-### TRB-Benchmark-080 - World memory at current reader limits
+### TRB-Benchmark-085 - Reserve ray buffers once per concurrent search
 
-**Medium.** [#010](#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
-measured about 7.41 MiB per additional query slot.
-[#067](#trb-benchmark-067---spatial-flow-sampling-scratch) measured
-49,206,832 B at setup with 1,300 readers. Refresh both on one revision.
-Start with [query-capacity-capture](../benchmarking.md#query-slot-reservation)
-in both profiles. Vary query concurrency independently of 100, 500 and
-1,000 readers. Compare minimal and default worlds, two live worlds and
-replacement. Separate logical reservations, allocations and peak live
-memory. Identify the largest avoidable cost before changing ownership.
+**High.** [#080](done/benchmark-signal-evidence.md#world-memory) found
+17 ray workspaces for eight concurrent searches. A disposable build
+saved 21,631,808 B per default world. Keep the independent
+immediate workspace. Test one set of trace buffers per admitted slot,
+with private dependencies and no new contention. Repeat both captures
+and compare first-use, warm and overlapping A* and Flow searches.
+Prove exclusivity through partial admission, suffix release, cancellation,
+planar continuation, reset and disposal. Cover unequal map capacities.
+
+<a id="trb-benchmark-086"></a>
+
+### TRB-Benchmark-086 - Reduce baseline publication storage
+
+**Medium.** [#080](done/benchmark-signal-evidence.md#world-memory) found
+9,961,520 B of address buffers per default world. Only voxel indices
+reach baseline capture. Compare a small covered-address buffer filled
+in chunks against compact output from GridForge for a single generation.
+Keep the same per-frame probe and output limits, layer filtering, stale
+discard and capture boundaries. Measure setup and full publication frames
+on rectangular and hex maps, including sparse misses and planar seams.
 
 <a id="trb-benchmark-081"></a>
 
@@ -85,6 +96,19 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-080"></a>
+
+### TRB-Benchmark-080 - World memory at current reader limits
+
+**Resolved 2027-01-01 (medium, `debba18f`).** [Both profiles](done/benchmark-signal-evidence.md#world-memory)
+reproduced [#010](#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+at 7.24 MiB per extra search and [#067](#trb-benchmark-067---spatial-flow-sampling-scratch)
+at 49,067,880 B for 1,300 Flow readers. Raising both default reader limits
+to 1,000 added 833,632 B. Keep the defaults and investigate
+[ray buffers](#trb-benchmark-085) and [publication](#trb-benchmark-086).
+Repeat the [world capture](../benchmarking.md#world-memory-and-replacement)
+when sizing or ownership changes.
 
 <a id="trb-benchmark-079"></a>
 

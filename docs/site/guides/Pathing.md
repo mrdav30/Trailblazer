@@ -265,6 +265,18 @@ Count a scheduled acquisition as in flight while it holds its working slot
 across frames. Completed guide leases use the separate payload and lease limits.
 A slot can handle a new acquisition while earlier guides stay checked out.
 
+For example, 1,000 agents following one Flow field can use one search slot
+if the host acquires guides serially. Allow a reader per live lease plus
+room for pending reservations in that pool. Raising the payload byte ceiling
+permits more data to be retained as needed. Adding a search slot reserves a
+full set of workspaces up front. Keep the slot count within
+`MaxConcurrentSnapshotLeases` and check the largest batch you need to admit.
+
+When replacing a world, budget for both contexts if their lifetimes overlap.
+Dispose leases and controllers before the old context, then release references
+to them. A host that keeps a disposed context reachable also keeps much of its
+search storage alive.
+
 ## A* Versus Flow
 
 Choose A* when one agent needs an ordered route. This C# fragment assumes a
@@ -751,19 +763,21 @@ the next wave. Keep the original order when it carries gameplay priority.
 <details>
 <summary>Example showing how to size a world for 1,000 readers</summary>
 
-This host helper keeps the standard map, query and batch settings.
+This host helper sizes readers separately from the searches in flight.
+It keeps the standard workspace sizes and batch limits.
 The example uses short IDs and a separate allowance for 65 tickets.
 Validate both active pools against your routes, especially if each
 walker has a different destination.
 
 ```csharp
 static TrailblazerWorldContextSettings SizeForCrowd(
-    int readersPerPool, long activeBytesPerPool, NavigationSchedulingSettings scheduling)
+    int readersPerPool, long activeBytesPerPool, NavigationSchedulingSettings scheduling,
+    int? concurrentQueries = null)
 {
     var d = TrailblazerWorldContextSettings.Default;
     var q = d.QueryLimits;
     var limits = new NavigationQueryLimits(
-        q.MaxBatchItems, q.MaxBatchDescriptorBytes, q.MaxConcurrentNavigationQueries,
+        q.MaxBatchItems, q.MaxBatchDescriptorBytes, concurrentQueries ?? q.MaxConcurrentNavigationQueries,
         q.AStarWorkspaceMapCapacity, q.AStarWorkspaceEndpointPageCapacity,
         q.AStarWorkspaceComponentCapacity, q.AStarWorkspaceNodeCapacity,
         q.MaxAStarCacheEntries, q.MaxAStarReusablePayloadBytes, q.MaxAStarSinglePayloadBytes,

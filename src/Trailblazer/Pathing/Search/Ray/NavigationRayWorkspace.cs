@@ -5,14 +5,13 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using GridForge.Configuration;
 using GridForge.Grids;
 using SwiftCollections;
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Owns fixed caller-side storage for one exclusive navigation ray.</summary>
+/// <summary>Keeps ray limits and dependency evidence private to one worker.</summary>
 internal sealed class NavigationRayWorkspace
 {
     private NavigationPlanarWork? _planar;
@@ -27,7 +26,8 @@ internal sealed class NavigationRayWorkspace
         int pageCapacity,
         int componentCapacity,
         int coveredAddressCapacity,
-        int traceIntervalCapacity)
+        int traceIntervalCapacity,
+        NavigationRayBuffers? buffers = null)
     {
         ChronicleGuard.ThrowIfNegative(mapCapacity, nameof(mapCapacity));
         ChronicleGuard.ThrowIfNegative(pageCapacity, nameof(pageCapacity));
@@ -46,15 +46,7 @@ internal sealed class NavigationRayWorkspace
         MapCapacity = mapCapacity;
         CoveredAddressCapacity = coveredAddressCapacity;
         TraceIntervalCapacity = traceIntervalCapacity;
-        TraceScratch = new GridTraceIntervalScratch(mapCapacity, coveredAddressCapacity);
-        TraceIntervals = new SwiftList<GridTraceInterval>(traceIntervalCapacity);
-        BodyTraceCells = new SwiftList<GridNavigationBodyTraceCell>(coveredAddressCapacity);
-        BodyTraceScratch = new GridNavigationBodyTraceScratch(
-            mapCapacity,
-            coveredAddressCapacity);
-        ChainRecords = traceIntervalCapacity == 0
-            ? Array.Empty<NavigationRayChainRecord>()
-            : new NavigationRayChainRecord[traceIntervalCapacity];
+        _buffers = buffers ?? new NavigationRayBuffers(mapCapacity, coveredAddressCapacity, traceIntervalCapacity);
         Dependencies = new NavigationDependencyWorkspace(pageCapacity, componentCapacity);
     }
 
@@ -64,15 +56,17 @@ internal sealed class NavigationRayWorkspace
 
     internal int TraceIntervalCapacity { get; }
 
-    internal GridTraceIntervalScratch TraceScratch { get; }
+    private readonly NavigationRayBuffers _buffers;
 
-    internal SwiftList<GridTraceInterval> TraceIntervals { get; }
+    internal GridTraceIntervalScratch TraceScratch => _buffers.TraceScratch;
 
-    internal SwiftList<GridNavigationBodyTraceCell> BodyTraceCells { get; }
+    internal SwiftList<GridTraceInterval> TraceIntervals => _buffers.TraceIntervals;
 
-    internal GridNavigationBodyTraceScratch BodyTraceScratch { get; }
+    internal SwiftList<GridNavigationBodyTraceCell> BodyTraceCells => _buffers.BodyTraceCells;
 
-    internal NavigationRayChainRecord[] ChainRecords { get; }
+    internal GridNavigationBodyTraceScratch BodyTraceScratch => _buffers.BodyTraceScratch;
+
+    internal NavigationRayChainRecord[] ChainRecords => _buffers.ChainRecords;
 
     internal NavigationDependencyWorkspace Dependencies { get; }
 

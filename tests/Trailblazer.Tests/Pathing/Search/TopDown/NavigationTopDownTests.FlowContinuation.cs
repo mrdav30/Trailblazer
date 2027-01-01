@@ -75,11 +75,14 @@ public sealed partial class NavigationTopDownTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ScheduledFlow_ResumeChecksTheWorkspaceAndPublicationAgain(bool edit)
+    [InlineData(false, PathAlgorithm.FlowField)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+    [InlineData(false, PathAlgorithm.AStar)]
+    public void ScheduledFlow_ResumeChecksTheWorkspaceAndPublicationAgain(bool edit, PathAlgorithm intervening)
     {
-        using var context = CreateScheduledPlanarContext(new NavigationSchedulingSettings(operationStepLimit: 1));
+        // With one slot, A* overwrites the ray buffers but must leave the Flow frontier intact.
+        using var context = CreateScheduledPlanarContext(new NavigationSchedulingSettings(operationStepLimit: 1),
+            concurrentQueries: intervening == PathAlgorithm.AStar ? 1 : null);
         using var leader = SchedulePlanar(context, PathAlgorithm.FlowField, 2);
         using var follower = SchedulePlanar(context, PathAlgorithm.FlowField, 0);
         CompleteScheduled(context, leader);
@@ -93,11 +96,22 @@ public sealed partial class NavigationTopDownTests
         }
 
         context.Guides.RequestTopDownGuide(ScheduledCell(4), ScheduledCell(0), Fixed64.Quarter, Policy.Key,
-            TraversalMedium.Solid, TraversalCapability.None, PathAlgorithm.FlowField, RouteBudget(), out var reverse)
+            TraversalMedium.Solid, TraversalCapability.None, intervening, RouteBudget(), out var reverse)
             .Should().Be(NavigationGuideStatus.Success);
         using (reverse)
         {
-            CompleteScheduled(context, follower);
+            int nodes = 0;
+            for (int frame = 0; frame < 1024 && follower.Status == NavigationGuideStatus.Pending; frame++)
+            {
+                SimulateScheduled(context);
+                nodes += context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining;
+            }
+            follower.Status.Should().Be(NavigationGuideStatus.Success);
+            if (intervening == PathAlgorithm.AStar)
+            {
+                // Only two new settlements, plus five reads, writes and clears.
+                nodes.Should().Be(2 + 3 * 5);
+            }
             follower.TryTakeTopDownGuide(out var result).Should().BeTrue();
             using var guide = result;
             guide.TotalCost.Should().Be((Fixed64)4);

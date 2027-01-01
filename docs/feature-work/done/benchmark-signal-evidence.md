@@ -225,6 +225,86 @@ the complete frame containing each peak alongside typical frame time.
 
 ## Closed Signals
 
+### TRB-Benchmark-085 - Shared search ray buffers
+
+Compare `01f50a9b` with [#085](../benchmark-signal-hardening-backlog.md#trb-benchmark-085)
+on the [#080 stack](#world-memory) with the pinned siblings. Repeat
+both captures with process-local `DOTNET_gcConcurrent=0`. Release and
+ReleaseLean matched on all 60 setup allocations and on bytes, admissions
+and completions in all 256 slot rows. Live heap estimates varied by up
+to 8,224 B between profiles.
+
+| Slots | Owned before | Owned after | Saved per world |
+| ---: | ---: | ---: | ---: |
+| 1 | 25,181,064 | 22,477,168 | 2,703,896 B |
+| 2 | 32,769,232 | 27,361,408 | 5,407,824 B |
+| 4 | 47,945,568 | 37,129,888 | 10,815,680 B |
+| 8 | 78,298,240 | 56,666,848 | 21,631,392 B |
+
+The table uses 128 readers per pool. Savings were identical for 1, 100,
+500 and 1,000. Two live default worlds retained 113,333,344 B, down
+from 156,596,128. First A* and Flow allocations stayed at 5,712 and
+13,272 B. Every mixed batch admitted and completed exactly its prefix
+at cost 15. The eight-slot batch still allocated 102,152 B.
+
+Repeat the filled-pool and 1,300-reader controls below. At eight slots
+and 1,000 leases per pool the filled checkpoint fell to 57,713,080 B.
+Overflow still refused both requests. The 1,300-reader setup fell
+from 49,067,880 to 38,252,200 B with transfers on frames
+1 / 15 / 29 / 30 / 30. No warm allocation appeared in either case.
+
+#### Search buffer timings
+
+Windows x64, SDK 10.0.405, runtime 10.0.16, default JIT,
+Release, `DOTNET_PROCESSOR_COUNT=4`. Run a disposable consumer
+as `dotnet Trailblazer.Benchmarks.dll N` with background GC off,
+alternating launch order. Time synchronous guide requests including
+cost checks and disposal. Record process cycles and elapsed time
+separately. Use two default worlds with the [#080](#world-memory)
+64-cell line. Request A* then Flow from 40 to 0 and check both costs
+are 40. The second world has zero reusable entries in both pools.
+After first use, warm 1,000 pairs on the first and 16 on the second.
+Run A* and Flow in parallel ten times each on the second. Measure
+100 × N cached pairs, N serial rebuild pairs, then two parallel loops
+of N rebuilds, one per algorithm. Finish by creating and disposing
+four empty worlds.
+
+| Pairs of fresh processes | N | Cached | Rebuild | Overlap | Four empty worlds |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 180 | +0.5% | −2.7% | +16.7% | −65.1% |
+| 10 | 450 | −1.4% | −0.3% | +0.1% | −66.3% |
+| 6 | 900 | −0.1% | −0.5% | +1.6% | −60.4% |
+
+Median paired cycle changes. Short overlapping trials ranged from −27%
+to +50%. For the two longer sets combined, overlap took +0.2% cycles
+and −1.8% elapsed time. No consistent sustained difference emerged.
+Cached pairs allocated 0 B. Across 32 pairs, the first A* and Flow
+requests changed by −0.1% and +0.4% in cycles. Exclude one incomplete
+[baseline process](../issue-tracker.md#trb-issue-202---baseline-search-replay-exited-before-timing-completed)
+at N = 900 from timings.
+
+**Fresh processes.** In the 32 pairs with background GC off,
+first creation used 1.1% more median paired cycles. Isolate setup in
+40 more alternating pairs using the default GC and the same consumer
+and dependency binaries, swapping only Trailblazer. Read the default
+settings and warm the counters, then create and dispose three empty
+owned contexts sequentially. Measure each creation with
+`QueryProcessCycleTime`, `Stopwatch` and `JitInfo`.
+
+| Creation | Median elapsed before | After | Paired cycles |
+| --- | ---: | ---: | ---: |
+| First | 41.44 ms | 40.80 ms | −1.5% |
+| Second | 2.80 ms | 9.28 ms | +170.5% |
+| Third | 18.69 ms | 4.26 ms | −74.0% |
+| All three | 63.09 ms | 62.48 ms | −8.7% |
+
+Only the first creation compiled methods (406 → 412, about 0.50 ms
+more compilation time). Every pair showed a slower second creation
+and a faster third. Four separate runs with collection counters
+showed varying collection schedules. The cause of the shift is
+unconfirmed. Revisit consecutive loads and overlapping replacement
+under [#087](../benchmark-signal-hardening-backlog.md#trb-benchmark-087).
+
 ### World memory
 
 For [#080](../benchmark-signal-hardening-backlog.md#trb-benchmark-080),

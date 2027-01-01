@@ -20,7 +20,8 @@ internal sealed class NavigationAStarWorkspace
         int nodeCapacity,
         int rayCoveredAddressCapacity,
         int rayTraceIntervalCapacity,
-        int guidePointCapacity)
+        int guidePointCapacity,
+        NavigationRayBuffers? rayBuffers = null)
     {
         ChronicleGuard.ThrowIfNegative(mapCapacity, nameof(mapCapacity));
         ChronicleGuard.ThrowIfNegative(endpointPageCapacity, nameof(endpointPageCapacity));
@@ -47,7 +48,8 @@ internal sealed class NavigationAStarWorkspace
             endpointPageCapacity,
             componentCapacity,
             rayCoveredAddressCapacity,
-            rayTraceIntervalCapacity);
+            rayTraceIntervalCapacity,
+            rayBuffers);
         GuidePoints = guidePointCapacity == 0
             ? Array.Empty<NavigationAStarGuidePoint>()
             : new NavigationAStarGuidePoint[guidePointCapacity];

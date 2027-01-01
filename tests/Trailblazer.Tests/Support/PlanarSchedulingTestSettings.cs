@@ -6,12 +6,15 @@ internal static class PlanarSchedulingTestSettings
 {
     internal static TrailblazerWorldContextSettings Create(NavigationSchedulingSettings? scheduling = null,
         long? maxBatchDescriptorBytes = null, GuideSampleWorkBudget? guideSampleBudget = null,
-        int? goalNodeCapacity = null, long? singlePayloadBytes = null, int? rayIntervals = null)
+        int? goalNodeCapacity = null, long? singlePayloadBytes = null, int? rayIntervals = null,
+        int? concurrentQueries = null)
     {
         var defaults = TrailblazerWorldContextSettings.Default;
         var d = defaults.QueryLimits;
-        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue || singlePayloadBytes.HasValue || rayIntervals.HasValue
-            ? new NavigationQueryLimits(d.MaxBatchItems, maxBatchDescriptorBytes ?? d.MaxBatchDescriptorBytes, d.MaxConcurrentNavigationQueries,
+        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue || singlePayloadBytes.HasValue
+            || rayIntervals.HasValue || concurrentQueries.HasValue
+            ? new NavigationQueryLimits(d.MaxBatchItems, maxBatchDescriptorBytes ?? d.MaxBatchDescriptorBytes,
+                concurrentQueries ?? d.MaxConcurrentNavigationQueries,
                 d.AStarWorkspaceMapCapacity, d.AStarWorkspaceEndpointPageCapacity, d.AStarWorkspaceComponentCapacity,
                 goalNodeCapacity ?? d.AStarWorkspaceNodeCapacity, d.MaxAStarCacheEntries, d.MaxAStarReusablePayloadBytes,
                 singlePayloadBytes ?? d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, d.MaxAStarActivePayloadLeases,

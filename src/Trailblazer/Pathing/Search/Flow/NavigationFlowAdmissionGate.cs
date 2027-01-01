@@ -62,8 +62,9 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
             limits.FlowWorkspaceMapCapacity,
             immediateRayWorkspace,
             store.MaxConcurrentLeases);
-        _queries = new NavigationFlowQueryWork[limits.MaxConcurrentNavigationQueries];
-        _leases = new NavigationWorldGraphLease[limits.MaxConcurrentNavigationQueries];
+        int count = Math.Min(coordinator.Capacity, limits.MaxConcurrentNavigationQueries);
+        _queries = new NavigationFlowQueryWork[count];
+        _leases = new NavigationWorldGraphLease[count];
         for (int i = 0; i < _queries.Length; i++)
         {
             var workspace = new NavigationFlowFieldWorkspace(
@@ -72,7 +73,8 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
                 limits.FlowWorkspaceComponentCapacity,
                 limits.FlowWorkspaceNodeCapacity,
                 limits.RayWorkspaceCoveredAddressCapacity,
-                limits.RayWorkspaceTraceIntervalCapacity);
+                limits.RayWorkspaceTraceIntervalCapacity,
+                rayBuffers: coordinator.GetRayBuffers(PathAlgorithm.FlowField, i, limits));
             _queries[i] = new NavigationFlowQueryWork(store, workspace, _cache);
         }
         _order = new NavigationBatchIndex[limits.MaxBatchItems];

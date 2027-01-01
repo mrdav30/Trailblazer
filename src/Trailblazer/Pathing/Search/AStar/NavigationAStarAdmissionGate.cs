@@ -60,9 +60,10 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             limits.MaxAStarSinglePayloadBytes,
             limits.MaxAStarActivePayloadBytes,
             limits.MaxAStarActivePayloadLeases);
-        _queries = new NavigationAStarQueryWork[limits.MaxConcurrentNavigationQueries];
-        _leases = new NavigationWorldGraphLease[limits.MaxConcurrentNavigationQueries];
-        _reservations = new NavigationAStarPayloadReservation[limits.MaxConcurrentNavigationQueries];
+        int count = Math.Min(coordinator.Capacity, limits.MaxConcurrentNavigationQueries);
+        _queries = new NavigationAStarQueryWork[count];
+        _leases = new NavigationWorldGraphLease[count];
+        _reservations = new NavigationAStarPayloadReservation[count];
         for (int i = 0; i < _queries.Length; i++)
         {
             var workspace = new NavigationAStarWorkspace(
@@ -72,7 +73,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 nodeCapacity: limits.AStarWorkspaceNodeCapacity,
                 rayCoveredAddressCapacity: limits.RayWorkspaceCoveredAddressCapacity,
                 rayTraceIntervalCapacity: limits.RayWorkspaceTraceIntervalCapacity,
-                guidePointCapacity: limits.AStarWorkspaceGuidePointCapacity);
+                guidePointCapacity: limits.AStarWorkspaceGuidePointCapacity,
+                rayBuffers: coordinator.GetRayBuffers(PathAlgorithm.AStar, i, limits));
             _queries[i] = new NavigationAStarQueryWork(world, store, workspace, _cache);
         }
         _order = new NavigationBatchIndex[limits.MaxBatchItems];

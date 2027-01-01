@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-202`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-203`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,28 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-202 - Baseline search replay exited before timing completed
+
+**P1 · Unconfirmed cause, 2027-01-01.** One committed `01f50a9b`
+[long control](done/benchmark-signal-evidence.md#search-buffer-timings)
+exited between the first Flow result and the end of the warm loop.
+Expected 90,000 cached A* and Flow pairs at cost 40, followed by
+900 rebuild pairs and 900 overlapping requests per lane. Windows
+.NET Runtime event 1026 at 19:00:12.127 UTC reported
+`System.AccessViolationException` with `System.Runtime.EH.DispatchEx`
+and `FixedMathSharp.Fixed64.GetUnitIntervalRatio128(UInt64, UInt64, UInt64, UInt64)`.
+No dump, iteration or operands were captured. The frame alone cannot
+establish which component failed.
+
+Six fresh 900-iteration launches per build passed, as did the shorter
+controls. Preserve the original binaries and symbols. SHA-256 for
+Trailblazer starts `FD1A55EF5C69D486`, FixedMathSharp `5877E483E4F245A4`
+and the probe `55E41B50F2452F52`. Repeat the baseline with first-chance
+capture on the same host and compare with a second runtime or machine.
+Check the faulting instruction and managed and native stacks before
+assigning upstream. [Gravitas #215–217](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/issue-tracker.md#grv-issue-217)
+record different failures on this host. Keep the incidents separate
+unless evidence connects them.
 
 ## Resolved Issues
 

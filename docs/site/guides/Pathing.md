@@ -254,11 +254,11 @@ to skip that search. Steering still checks the proposed movement.
 
 Set `NavigationQueryLimits.MaxConcurrentNavigationQueries` to the number of
 acquisitions your host needs in flight at once. A* and Flow share this ceiling.
-Trailblazer allocates working storage for both algorithms when the context
-attaches, so a higher ceiling costs memory before any maps or agents are
-registered. Each algorithm admits one batch at a time. An immediate request can
-return `CapacityExceeded` while another request for that algorithm is active,
-even when the context has spare slots.
+Trailblazer allocates one set of ray buffers per search slot when the
+context attaches. Two slots let one A* search overlap one Flow search.
+Each keeps its own progress, map limits and dependency checks. Public
+requests enter one at a time per algorithm. A second immediate request
+for the same algorithm can return `CapacityExceeded` even with spare slots.
 
 Use one slot when your host finishes each acquisition before starting the next.
 Count a scheduled acquisition as in flight while it holds its working slot
@@ -268,9 +268,11 @@ A slot can handle a new acquisition while earlier guides stay checked out.
 For example, 1,000 agents following one Flow field can use one search slot
 if the host acquires guides serially. Allow a reader per live lease plus
 room for pending reservations in that pool. Raising the payload byte ceiling
-permits more data to be retained as needed. Adding a search slot reserves a
-full set of workspaces up front. Keep the slot count within
-`MaxConcurrentSnapshotLeases` and check the largest batch you need to admit.
+permits more data to be retained as needed. Adding a search slot costs
+memory even before any maps or agents are registered. Keep the slot count within
+`MaxConcurrentSnapshotLeases`. The default of eight accommodates internal
+batches. Increasing it cannot make the public scheduler run more searches
+in parallel.
 
 When replacing a world, budget for both contexts if their lifetimes overlap.
 Dispose leases and controllers before the old context, then release references

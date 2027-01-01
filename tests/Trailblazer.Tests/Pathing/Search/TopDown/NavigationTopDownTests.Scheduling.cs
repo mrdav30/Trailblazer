@@ -210,19 +210,21 @@ public sealed partial class NavigationTopDownTests
     }
 
     [Theory]
-    [InlineData(PathAlgorithm.AStar)]
-    [InlineData(PathAlgorithm.FlowField)]
-    public void ScheduledRoute_RetainsAlgorithmLaneUntilCancelled(PathAlgorithm algorithm)
+    [InlineData(PathAlgorithm.AStar, PathAlgorithm.AStar, 8)]
+    [InlineData(PathAlgorithm.FlowField, PathAlgorithm.FlowField, 8)]
+    [InlineData(PathAlgorithm.AStar, PathAlgorithm.FlowField, 1)]
+    [InlineData(PathAlgorithm.FlowField, PathAlgorithm.AStar, 1)]
+    public void ScheduledRoute_RetainsAlgorithmLaneUntilCancelled(PathAlgorithm algorithm, PathAlgorithm next, int slots)
     {
-        using var context = CreateScheduledPlanarContext();
+        using var context = CreateScheduledPlanarContext(concurrentQueries: slots);
         using var request = SchedulePlanar(context, algorithm);
         SimulateScheduled(context);
         context.Guides.RequestTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
-            TraversalMedium.Solid, TraversalCapability.None, algorithm, RouteBudget(), out _)
+            TraversalMedium.Solid, TraversalCapability.None, next, RouteBudget(), out _)
             .Should().Be(NavigationGuideStatus.CapacityExceeded);
         request.Dispose();
         context.Guides.RequestTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
-            TraversalMedium.Solid, TraversalCapability.None, algorithm, RouteBudget(), out var guide)
+            TraversalMedium.Solid, TraversalCapability.None, next, RouteBudget(), out var guide)
             .Should().Be(NavigationGuideStatus.Success);
         guide.Dispose();
     }
@@ -539,10 +541,11 @@ public sealed partial class NavigationTopDownTests
     }
 
     private static TrailblazerWorldContext CreateScheduledPlanarContext(NavigationSchedulingSettings? scheduling = null,
-        long? maxBatchDescriptorBytes = null, bool jumpScene = false, int? goalNodeCapacity = null)
+        long? maxBatchDescriptorBytes = null, bool jumpScene = false, int? goalNodeCapacity = null,
+        int? concurrentQueries = null)
     {
         var settings = PlanarSchedulingTestSettings.Create(scheduling, maxBatchDescriptorBytes,
-            goalNodeCapacity: goalNodeCapacity);
+            goalNodeCapacity: goalNodeCapacity, concurrentQueries: concurrentQueries);
         var context = TrailblazerWorldContext.CreateOwned(settings: settings);
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, context.FrameCount + 1))
             .Should().BeTrue();

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-087`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-088`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -28,14 +28,33 @@ Follow the [work order](feature-work-overview.md#active-coordination).
 
 ### TRB-Benchmark-085 - Reserve ray buffers once per concurrent search
 
-**High.** [#080](done/benchmark-signal-evidence.md#world-memory) found
-17 ray workspaces for eight concurrent searches. A disposable build
-saved 21,631,808 B per default world. Keep the independent
-immediate workspace. Test one set of trace buffers per admitted slot,
-with private dependencies and no new contention. Repeat both captures
-and compare first-use, warm and overlapping A* and Flow searches.
-Prove exclusivity through partial admission, suffix release, cancellation,
-planar continuation, reset and disposal. Cover unequal map capacities.
+**High · Awaiting timing decision.** [Both profiles](done/benchmark-signal-evidence.md#trb-benchmark-085---shared-search-ray-buffers)
+saved 21,631,392 B per default world versus `01f50a9b`. A* and Flow
+take their admitted slots from opposite ends. Limits, dependency
+evidence, continuations and the immediate workspace remain independent.
+The 1,300-reader wave still finished on frame 30. Decide whether to
+accept the slower [second creation](done/benchmark-signal-evidence.md#search-buffer-timings)
+and revisit it in [#087](#trb-benchmark-087). Recheck if admission
+ever allows noncontiguous slots, overlapping batches in one lane or
+retaining trace output across a release. See the separate
+[baseline incident](issue-tracker.md#trb-issue-202---baseline-search-replay-exited-before-timing-completed).
+
+<a id="trb-benchmark-087"></a>
+
+### TRB-Benchmark-087 - Size default slots for public acquisitions
+
+**High.** [#085](done/benchmark-signal-evidence.md#trb-benchmark-085---shared-search-ray-buffers)
+measured 27,361,408 B for two slots versus 56,666,848 B for eight.
+Production callers submit a single request per lane. Only internal
+batches currently admit larger prefixes. Compare two default slots
+against allocating extra workers only for explicit batch capacity.
+Keep eight snapshot leases and 128 readers per pool. Check concurrent
+Immediate, Scheduled, planar and spatial calls, cancellation, collection
+and publication, plus first and warm batches. Repeat [three consecutive
+worlds](done/benchmark-signal-evidence.md#search-buffer-timings) and
+overlapping replacement with GC events. The second creation rose from
+2.8 to 9.3 ms while the third fell from 18.7 to 4.3 ms. Decide whether to change
+the public default and document any impact on admission before shipping.
 
 <a id="trb-benchmark-086"></a>
 

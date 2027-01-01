@@ -2183,6 +2183,44 @@ public sealed class NavigationRayTests
         work.Result.Status.Should().Be((NavigationRayStatus)expectedStatus);
     }
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 1)]
+    public void SharedTraceStorage_ShouldRespectEachWorkersOwnMapLimit(int aStarMaps, int flowMaps)
+    {
+        using var seam = NavigationAStarExitTestHarness.CreateAutomaticSeam(stacked: false);
+        using var store = NavigationAStarExitTestHarness.CreateStore(seam.Graph, 2);
+        var request = CreateRequest(seam.Context.World, store, seam.Graph, seam.DefaultProfile, seam.Start, seam.End);
+        var coordinator = new NavigationQueryAdmissionCoordinator(1);
+        var defaults = NavigationQueryLimits.Default;
+        var limits = new NavigationQueryLimits(1, defaults.MaxBatchDescriptorBytes, 1,
+            aStarMaps, 32, 32, 32, defaults.MaxAStarCacheEntries, defaults.MaxAStarReusablePayloadBytes,
+            defaults.MaxAStarSinglePayloadBytes, defaults.MaxAStarActivePayloadBytes, defaults.MaxAStarActivePayloadLeases,
+            flowMaps, 32, 32, 32, 64, 64, 63,
+            defaults.MaxFlowCacheEntries, defaults.MaxFlowReusablePayloadBytes, defaults.MaxFlowSinglePayloadBytes,
+            defaults.MaxFlowActivePayloadBytes, defaults.MaxFlowActivePayloadLeases);
+        var aStar = new NavigationAStarWorkspace(aStarMaps, 32, 32, 32, 64, 64, 63,
+            coordinator.GetRayBuffers(PathAlgorithm.AStar, 0, limits));
+        var flow = new NavigationFlowFieldWorkspace(flowMaps, 32, 32, 32, 64, 64,
+            coordinator.GetRayBuffers(PathAlgorithm.FlowField, 0, limits));
+        var a = aStar.RayWorkspace;
+        var f = flow.RayWorkspace;
+        a.TraceScratch.Should().BeSameAs(f.TraceScratch);
+        a.Dependencies.Should().NotBeSameAs(f.Dependencies);
+
+        CheckRay(a, aStarMaps);
+        CheckRay(f, flowMaps);
+        CheckRay(a, aStarMaps);
+
+        void CheckRay(NavigationRayWorkspace workspace, int maps)
+        {
+            var work = new NavigationRayWork(workspace);
+            work.Begin(request);
+            work.Advance(new NavigationWorkMeter(CreateRayBudget(64, 64)))
+                .Should().Be(maps == 1 ? NavigationRayStatus.CapacityExceeded : NavigationRayStatus.Success);
+        }
+    }
+
     [Fact]
     public void OrderedRay_ShouldHonorSourceOnlyAndExactSelectedEdgeConstraints()
     {

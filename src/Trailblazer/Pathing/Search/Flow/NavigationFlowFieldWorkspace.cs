@@ -26,7 +26,8 @@ internal sealed class NavigationFlowFieldWorkspace
         int dependencyComponentCapacity,
         int nodeCapacity,
         int rayCoveredAddressCapacity,
-        int rayTraceIntervalCapacity)
+        int rayTraceIntervalCapacity,
+        NavigationRayBuffers? rayBuffers = null)
     {
         ChronicleGuard.ThrowIfNegative(
             dependencyPageCapacity,
@@ -59,7 +60,8 @@ internal sealed class NavigationFlowFieldWorkspace
             dependencyPageCapacity,
             dependencyComponentCapacity,
             rayCoveredAddressCapacity,
-            rayTraceIntervalCapacity);
+            rayTraceIntervalCapacity,
+            rayBuffers);
     }
 
     private static T[] Allocate<T>(int count) => count == 0 ? Array.Empty<T>() : new T[count];

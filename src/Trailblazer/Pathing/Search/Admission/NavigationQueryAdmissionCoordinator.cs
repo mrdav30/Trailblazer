@@ -14,7 +14,7 @@ internal sealed class NavigationQueryAdmissionCoordinator
 {
     private readonly object _sync = new();
     private readonly LaneState[] _lanes = new LaneState[2];
-    private readonly int _maximumCount;
+    private readonly NavigationRayBuffers?[] _buffers;
     private int _activeCount;
 
     internal NavigationQueryAdmissionCoordinator(int maximumCount)
@@ -23,7 +23,21 @@ internal sealed class NavigationQueryAdmissionCoordinator
             maximumCount <= 0,
             maximumCount,
             nameof(maximumCount));
-        _maximumCount = maximumCount;
+        _buffers = new NavigationRayBuffers?[maximumCount];
+    }
+
+    internal int Capacity => _buffers.Length;
+
+    // Wire the workers once, before either gate is published. Each lane can hold
+    // only one prefix. With A + F <= Capacity, opposite ends never overlap.
+    // Trimming releases a suffix only after its workers have stopped using it.
+    internal NavigationRayBuffers GetRayBuffers(PathAlgorithm algorithm, int index, in NavigationQueryLimits limits)
+    {
+        int slot = algorithm == PathAlgorithm.AStar ? index : Capacity - 1 - index;
+        return _buffers[slot] ??= new NavigationRayBuffers(
+            Math.Max(limits.AStarWorkspaceMapCapacity, limits.FlowWorkspaceMapCapacity),
+            limits.RayWorkspaceCoveredAddressCapacity,
+            limits.RayWorkspaceTraceIntervalCapacity);
     }
 
     internal int ActiveCount
@@ -45,7 +59,7 @@ internal sealed class NavigationQueryAdmissionCoordinator
         lock (_sync)
         {
             ref LaneState state = ref _lanes[lane];
-            int count = Math.Min(requestedCount, _maximumCount - _activeCount);
+            int count = Math.Min(requestedCount, Capacity - _activeCount);
             if (requestedCount == 0
                 || state.Active
                 || count == 0)

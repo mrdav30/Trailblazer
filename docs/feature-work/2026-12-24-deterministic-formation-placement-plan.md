@@ -1,6 +1,6 @@
 # Deterministic Formation Placement
 
-**Proposed follow-up to [movement groups and local steering](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
+**In progress. Follow-up to [movement groups and local steering](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
 Ten workers get one order to gather near a mine. If any reachable position
 in range will do, start with `arrivalRadius`. If the mine has seven work
 stations, the host needs to know which seven workers have a place and what
@@ -50,89 +50,43 @@ actions out of the first implementation.
 
 ## F1 — Establish when a radius is enough
 
-Start from the [G6 crowd controls](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).
-Run the same orders through standalone modules and both Navigators. Keep
-the same starting poses, stable actor IDs, fixed step and obstacle layout.
+**Measured on 2027-01-01. Awaiting design review before F2.** See the
+[replay inputs, results and limits](done/2027-01-01-formation-placement-controls.md).
 
-Start with the [D5 controls](done/2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#what-the-host-sees).
-Keep placement disabled for this replay. At 32 Hz, 16 of 64 spatial
-walkers started in range. After a distant edit, the other 48 started by
-frame nine for A* and seven for Flow. Grouped Flow gave 38 distinct
-final poses but 619 overlapping pairs with default weights and no
-physics. On the planar line, 64 grouped top-down walkers had four
-destinations with an exact order. Radius three let all 64 stop at X = 15
-even when the center at X = 18 was open.
+| Host intent | F1 result | Recommendation |
+| --- | --- | --- |
+| Gather within reach | All ten could meet a radius of three by stopping in the doorway. | Use a radius when that doorway is an acceptable finish and sharing is allowed. |
+| Follow a player | Reissuing every frame kept all ten Scheduled walkers waiting. Updating every 16 steps after at least one unit of change got all ten through and back with overlap allowed. | Let the host choose cadence, when to resume and when to attack. Keep pursuit independent of placement. |
+| Staff seven stations | With seven scripted assignments, five or seven reached their stations depending on approach order. Three workers had no order in either case. | Offer distinct assignments only on request. Account separately for three workers without places and assigned workers still trying to reach theirs. |
 
-Replay the [#081 controls](done/benchmark-signal-evidence.md#crowd-baselines)
-before changing placement. The `edits` command retains the D5 opening and
-bypass. Compare `gate` with `pursuit` for 64 walkers. Replacing a cold
-Flow order on frames 17, 33 and 49 delayed the first displacement from
-17 to 51. Separate time waiting for the latest order from time on an
-approach. Check both first motion and the final pair count when changing
-the cadence or requiring a minimum target displacement.
+### What to carry into F2
 
-Separate first movement from arrival and the time spent finding a place.
-Count already satisfied orders, bodies still registered after arrival,
-distinct accepted positions and pairs strictly closer than the sum of
-their radii. Repeat the no-edit, distant edit, blocked center and closed
-gate cases. Keep omitted collision handling separate from physical
-support and the host's decision to retire or retain arrived actors.
+- **Separate choosing a place from switching the route.** With
+  [64 walkers](done/2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes)
+  and known places, Flow started the last walker on frame 44 using a
+  shared approach and on 1,047 with individual routes from the start.
+  Both ended in 64 distinct positions. A* also preserved its shared
+  start time. Keep the place visible to the host early. Test a later
+  route switch while the shared approach still helps.
+- **Preserve access to empty places.** In the
+  [seven-station queue](done/2027-01-01-formation-placement-controls.md#change-one-thing-at-a-time),
+  changing only the within-column order left two of seven assigned
+  workers blocked. With two rows even distinct goals could jam before
+  the gate. Compare approach order and occupied passages. Leave queueing,
+  yielding and physical response under host control.
+- **Check accepted positions.** A movement-group offset can change,
+  disappear or turn a walker back. A shared physics step can clip a
+  move against a parked body and still allow moving peers to overlap.
+  Keep direct and controller paths, registered arrivals, explicit
+  retirement and the three [contact controls](done/2027-01-01-formation-placement-controls.md#contact-and-capacity).
+- **Keep other causes visible.** Separate admission time
+  ([#088](benchmark-signal-hardening-backlog.md#trb-benchmark-088)),
+  [reader pressure](benchmark-signal-hardening-backlog.md#trb-benchmark-089),
+  ticket waits, vetoes, first displacement and final spacing.
+  A walker waiting on a route has not proved that a station is occupied.
 
-1. Give ten actors one stationary goal. Retain the first arrival. Compare
-   exact travel, positive radii of one and three cell widths and existing
-   formation offsets. Hold the body radius at ⅜ of a cell for the first
-   run. Repeat with room for ten and then seven. Record distinct accepted
-   poses, valid arrivals, blocked frames and continued attempts after
-   settling. Check whether the first row stops in the gateway and blocks
-   access to empty space behind it.
-2. Move the goal past a narrow gate, then reverse it. The host decides
-   when a new order supersedes the old one and who may attack. Compare
-   target updates every frame with a bounded cadence and movement threshold.
-   Move the player just inside and outside the stopping distance. Compare
-   a single threshold with a wider resume distance chosen by the host.
-   Count order replacements, obsolete work, frames to first movement,
-   units through the gate, time to turn back and the fraction making no
-   progress over a fixed window.
-3. Compare A* and Flow, Immediate and Scheduled, at 1, 10, 100 and 1,000
-   actors. Keep density constant by growing the starting area, then
-   increase density in a fixed arena. Separate guidance alone, a host that
-   prevents overlap and one shared Gravitas resolve. Report refused
-   registrations, capacity limits and unfinished work. Avoid placing the
-   whole crowd in one voxel.
-4. Replay [R2's reversed Immediate Flow gate](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
-   with 64 walkers, the opening at Z = 5, 64 rays, default weights and
-   the default recheck countdown. Reversing the start assignments on
-   this layout exposed a tradeoff. From `3e0c0ddc` to `d4c4ecbd`, last
-   arrival improved from frame 215 to 162 while offset finishes fell
-   from 11 to six (12 to seven distinct endpoints). Keep the latter run
-   as the placement-disabled control. With placement enabled, check
-   distinct legal assignments, accepted spacing, unassigned actors,
-   field sharing and last arrival. Measure how much of the 53-frame
-   gain survives. Offset counts alone cannot prove exclusive use.
-5. Repeat the [close passes from #192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).
-   Across 96 gates the last approach targeted an offset 61 times before
-   the change and 33 times after. Counting the accepted positions at
-   arrival gives 57 and 29. Record both separately. The reversed Immediate
-   Flow control above ended on 154 with no off-center arrivals.
-   [R6 under the original limits](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#compare-the-whole-journey-with-r1)
-   found 56 offset approaches and 52 off-center arrivals. Repeat with
-   current defaults before comparing placement. Compare 80, 88 and 100
-   walkers at the wall. Separate overlap en route from spacing at arrival, then
-   repeat with contact resolution. A reserved destination cannot prevent
-   overlap on the way there.
-6. Compare [M6’s shared and distinct goals](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#recovery-and-spacing).
-   One Flow field per place delayed the last start from 44 to 1,143.
-   Try a shared approach with a short individual finish. On the
-   13-walker top-down group 7 replay, count occupied positions and
-   turnbacks after passing a slot. Both builds used six positions.
-   The walkers from X = 3 and 1 turned back from 17 toward 13 and 12.
-   Preserve early movement and check whether assigning places sooner
-   prevents those reversals.
-
-Keep pursuit and ordinary rallies on the simplest successful path. If
-the problem is blocked recovery, scheduling or collision cost, route the
-evidence to that owner. Proceed to F2 for a demonstrated need for exclusive
-positions. Carry the seven-station example through every subsequent phase.
+F1 used existing APIs. Decide whether to prototype opt-in placement
+for exclusive work while keeping the current defaults.
 
 ## F2 — Prove assignment with public calls
 
@@ -202,7 +156,14 @@ group ends the order. A reservation must not act as a physical obstacle.
 
 ## F5 — Verify cost, parity and adoption
 
-Repeat F1 with placement disabled and enabled. Bound candidate generation,
+Repeat F1 with placement disabled and enabled. On the
+[reversed 64-walker Immediate Flow gate](done/2027-01-01-formation-placement-controls.md#existing-offsets)
+use Z = 5, 64 rays, default weights and the default recheck countdown.
+Compare assignments, workers without a place, distinct legal finishes,
+accepted spacing, field sharing and last arrival against frame 154.
+Report how much of R2's historical 215 → 162 gain survives as well.
+
+Bound candidate generation,
 route proofs, reassignment and retries explicitly. Avoid an all-pairs path
 search or a complete reassignment on every frame. Measure setup, first
 assignment, replacement, release, warm allocations, retained bytes and

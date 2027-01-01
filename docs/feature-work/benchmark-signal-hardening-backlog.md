@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-088`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-090`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -22,7 +22,35 @@ correctness defects.
 
 ## Active Signals
 
-No active signals. See the [work order](feature-work-overview.md#active-coordination).
+<a id="trb-benchmark-089"></a>
+
+### TRB-Benchmark-089 - Immediate planar retries with a full reader pool
+
+**High.** On `ab238102`, 872 of [1,000 top-down orders](done/2027-01-01-formation-placement-controls.md#first-64-steps)
+encountered the 128-reader limit at submission and still reported
+capacity pressure on step two with either algorithm. The first 64-step
+Immediate Flow case had still not completed when the combined replay
+was stopped after more than four CPU minutes. Both algorithms use
+the A* reader pool. [Immediate search](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarRouteWork.cs)
+can finish before attempting to reserve a result. [Steering](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Guidance.cs)
+can retry on every fixed step. Count expansions and allocations at 127,
+128 and 129 orders, then 1,000. Compare the Scheduled check after
+admission. Preserve direct route queries, terminal failure precedence,
+one-reader release and deterministic retries in both planar modes.
+
+<a id="trb-benchmark-088"></a>
+
+### TRB-Benchmark-088 - Repeated regional scans on partially authored volumes
+
+**Medium.** In [F1’s ten-worker room](done/2027-01-01-formation-placement-controls.md#repeated-regional-admission)
+on `ab238102`, Scheduled Flow took 3,211 candidate checks and started
+the last walker on frame 103. With explicit Gas-only exclusions it
+took 299 checks and started the last on 13. Both expanded 36 nodes.
+A* also repeated work. An absent slot prevents saving the regional
+scan. Test sharing within the same graph and raw world sequence only.
+Preserve candidate order, per-reader charges, bounded storage and
+invalidation on insertion, removal and publication. Compare sparse
+and dense grids, both hex orientations and the existing #081 controls.
 
 ## Experimental Signals
 

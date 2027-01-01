@@ -22,9 +22,9 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
-Use the [crowd baselines](done/benchmark-signal-evidence.md#crowd-baselines)
-to compare ordinary rallies and pursuit before deciding whether to reserve distinct places.
+Review [F1’s formation placement findings](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+before the public-call prototype. Track [full reader pools and regional scans](benchmark-signal-hardening-backlog.md#active-signals)
+separately from station assignment.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)
 remains on the [release path](../RELEASING.md#branch-validation-and-dependency-order).

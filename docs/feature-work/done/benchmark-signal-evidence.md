@@ -223,7 +223,90 @@ the complete frame containing each peak alongside typical frame time.
 | [World capacity](../../benchmarking.md#query-slot-reservation) | Query slots versus readers, retained memory and two-world peak |
 | [Warm identical orders](#trb-benchmark-070---identical-warm-spatial-flow-orders) | Shared checkouts, validation, collection and disposal for A* and Flow |
 
-## Regional Flow offers
+## Closed Signals
+
+### TRB-Benchmark-079 - Registration-aware neighbor discovery
+
+For [#079](../benchmark-signal-hardening-backlog.md#trb-benchmark-079)
+repeat the [#071 gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-separation-costs)
+with Trailblazer `7163efb1` and GridForge `f5d025eb` from its pinned
+stack. Compare with both changes together. Use Windows x64, .NET 10
+Release and a disposable `Trailblazer.Benchmarks` consumer. Run
+`dotnet Trailblazer.Benchmarks.dll gate.txt 3` for spatial and
+`dotnet Trailblazer.Benchmarks.dll` with `REP=3` for the top-down
+equivalent. Retain the first trip separately for buffer growth.
+
+- At 32 Hz use Scheduled A* and Flow, one group (7) and reversed
+  starts in eight columns. In local indices, walker `j` starts at
+  `(2 + j % 8, 1, 3 + j / 8)`. Leave a single opening at Z = 6
+  in the X = 11 wall. Target (17, 1, 6). Use the standard spatial
+  weights in **both** modes. The top-down default skips discovery.
+- Use default spatial query and scheduling limits, zero gravity and
+  `TrekSpeed.Fast`. For top-down use a steering-only
+  Navigator2D, radius ⅜ and a step of ⅛ on layer 1 at height zero.
+  Use eight lanes, N + 8 readers and tickets, 32 endpoint, 96 operation
+  and 256 edge credits. Prepare all, accept the requested poses, then
+  finish each frame. Count thread cycles from first simulation to last
+  arrival and hash raw horizontal positions in actor order.
+
+#### What the scan can prove
+
+In separate instrumented runs across the four grouped trips per mode,
+all 3,345,156 spatial and 1,820,085 top-down Navigator ticket checks
+matched the scanned registration. The host can also register that same
+body elsewhere. Keep the live lookup on a different hit so an earlier
+encounter still counts in order, but a replacement cannot stand in for
+a retired ticket. Top-down still checks map, prism, layer and address.
+
+| Mode | Group lookups | Eligible peers | Reverse visits | Repeated in same direction |
+| --- | ---: | ---: | ---: | ---: |
+| Spatial | 3,675,927 | 3,333,392 | 1,600,416 | 0 |
+| Top-down | 2,377,771 | 1,801,000 | 572,630 | 0 |
+
+A reverse visit means the other actor already counted this peer that
+frame. The opposite direction has its own radius, eligibility, nearest
+choice and ordered force sum. No pair cache or shared frame pass.
+
+#### Whole trips
+
+Alternate baseline/candidate then candidate/baseline. On one logical
+processor with tiering off, compare the median of the two warm trips
+per launch, then the two paired changes. Cycles below are millions
+for all actors together. Arrival is the last simulation frame.
+
+| Group | Spatial before → after | Saved | Arrival | Top-down before → after | Saved | Arrival |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 A* | 763 → 678 | 11.1% | 184 | 1,562 → 1,512 | 3.2% | 310 |
+| 64 Flow | 713 → 629 | 11.9% | 192 | 1,561 → 1,502 | 3.7% | 332 |
+| 128 A* | 2,617 → 2,255 | 13.8% | 281 | 4,749 → 4,595 | 3.2% | 685 |
+| 128 Flow | 2,220 → 1,926 | 13.3% | 299 | 4,730 → 4,548 | 3.9% | 702 |
+
+For example, spatial 128 A* used 729 → 629 ms across 281 frames.
+Median frame p99 across those trips was 5.55 → 4.69 ms.
+With group ID −1, savings ranged from 0.1% to 2.8%. Treat small
+differences as inconclusive. Every pair matched on pose hashes,
+arrival and warm allocation. These runs still include route allocations.
+
+In screening, checking the scanned registration but recomputing distance
+saved 10–15% spatial and 2–3% top-down. Keeping ticket lookups but
+reusing distance saved 1–3% spatial with mixed top-down results.
+Use both. The [GridForge result](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-evidence.md#gf-benchmark-018--registration-aware-spatial-queries)
+costs 16 B extra per buffered hit. Each mode's pooled buffer grew
+through 64 then 128 slots, allocating 1,920 then 2,048 B extra once.
+At 128 slots it retains 2 KiB extra per concurrent scan, shared
+across sequential actors.
+
+With normal tiering on four logical processors, repeat the grouped
+cases in both orders with five trips per launch and compare the last
+three. Spatial saved 7.9–9.3% and top-down 3.0–3.8%.
+
+Two of 12 fresh top-down 64 A* candidate launches also charged 12,336 B
+to the first trip. Repeat nine launches per build with the
+[#060 type-cache diagnostic](#trb-benchmark-060---occupancy-storage-on-cached-wall-trips).
+Once per build, the runtime table grew from 1,542 to 3,078 integers
+during movement. The array and header account for exactly 12,336 B.
+When the table stayed put, first trips allocated 229,232 → 231,152 B.
+Keep runtime growth separate from the pooled buffer cost.
 
 ### TRB-Benchmark-084 - Repeated offers of short regional fields
 
@@ -293,8 +376,6 @@ removing waits. With steering, six trips changed final positions.
 Forward gate closure needed just one field. The ungrouped zero-weight
 control allocated 1,416 B more on first use. Across all four forward
 gate-closure configurations the difference ranged from 1,368 to 4,560 B.
-
-## Closed Signals
 
 ### TRB-Benchmark-076 - Shared A* checkout validation
 

@@ -24,37 +24,6 @@ correctness defects.
 
 Follow the [work order](feature-work-overview.md#active-coordination).
 
-<a id="trb-benchmark-084"></a>
-
-### TRB-Benchmark-084 - Repeated offers of short regional fields
-
-**High. Candidate verified 2027-01-01.** In the [1,000-reader comparison](done/benchmark-signal-evidence.md#trb-benchmark-084---repeated-offers-of-short-regional-fields),
-remembering starts cut candidate checks from 23,607 to 1,086.
-Continuing the reverse search cut expansions from 41,681 to 1,415.
-First transfer stayed on frame 13 and last moved from 4,911 to 1,426.
-Each builder still admits the full goal set.
-Review the first-use storage, reverse frame p99 and first reissue
-after publication before accepting the change. Further reductions
-in the 22,572 misses must preserve early answers, per-reader budgets,
-lease pressure and publication checks.
-
-<a id="trb-benchmark-079"></a>
-
-### TRB-Benchmark-079 - Registration-aware neighbor discovery
-
-**High, coordinate with [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).**
-[#044](#trb-benchmark-044---isolate-ungrouped-spatial-avoidance) attributed
-about 3% of an ungrouped 64-actor frame to checking tickets. The
-[M6 scan breakdown](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
-also found substantial registration work in groups.
-Repeat the [post-#071 gates](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-separation-costs)
-at 64 and 128 actors. Measure returning exact registration and squared
-distance separately. Verify positions, axes, inclusive scan radius and
-strict group cutoff. Keep ownership checks in Trailblazer. Require faster
-complete spatial and top-down trips with identical order, stale-ticket
-rejection and warm allocations. Profile group lookups and repeated pair
-visits before considering shared scans or extra storage.
-
 <a id="trb-benchmark-080"></a>
 
 ### TRB-Benchmark-080 - World memory at current reader limits
@@ -116,6 +85,35 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-079"></a>
+
+### TRB-Benchmark-079 - Registration-aware neighbor discovery
+
+**Resolved 2027-01-01 (high).** [#044](#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
+and [M6](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+identified repeated ticket lookups. Reuse the registration and distance
+from [GridForge's resident scan](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
+Across [64 and 128 walkers](done/benchmark-signal-evidence.md#trb-benchmark-079---registration-aware-neighbor-discovery)
+grouped trips saved 11–14% spatial and 3–4% top-down cycles with
+tiering off. Accepted 2 KiB extra per pooled 128-hit buffer. Warm
+allocations and trajectories matched. Reopen if duplicate registrations
+make the fallback common or a shared scan can preserve per-actor order
+and eligibility with less total work.
+
+<a id="trb-benchmark-084"></a>
+
+### TRB-Benchmark-084 - Repeated offers of short regional fields
+
+**Resolved 2027-01-01 (high, `7163efb1`).** In the [1,000-reader comparison](done/benchmark-signal-evidence.md#trb-benchmark-084---repeated-offers-of-short-regional-fields),
+remembering starts cut candidate checks from 23,607 to 1,086.
+Continuing the reverse search cut expansions from 41,681 to 1,415.
+First transfer stayed on frame 13 and last moved from 4,911 to 1,426.
+Each builder still admits the full goal set.
+Accepted the first-use storage, reverse p99 and first reissue costs
+for 82% fewer forward cycles and 63% fewer in reverse. Reopen if a
+cheaper way to reject the 22,572 misses preserves early answers,
+per-reader budgets, lease pressure and publication checks.
 
 <a id="trb-benchmark-083"></a>
 
@@ -230,9 +228,9 @@ accounted for about a third of the busy local steering calculation.
 Faster exact Fixed64 products and reciprocals plus less work for level
 peers cut default 64- and 128-walker trip cycles by 12–13% against
 `2addd2f6`. Movement, registration checks and allocation totals held.
-Reopen if a cheaper scan improves complete trips with the same peer
-order and registration evidence. Compare [registration-aware queries](#trb-benchmark-079)
-before adding per-workspace storage.
+[#079](#trb-benchmark-079) subsequently removed repeated registration
+lookups. Reopen if a further improvement preserves peer order and
+registration evidence across complete trips.
 
 ### TRB-Benchmark-068 - Cold Flow crowd starts
 

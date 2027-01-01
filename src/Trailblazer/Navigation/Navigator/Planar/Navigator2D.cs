@@ -140,8 +140,10 @@ public abstract partial class Navigator2D : IDisposable, ISteeringNeighbor2D
         _binding.Mode == NavigationMode2D.TopDown && _occupancy.Index is WorldVoxelIndex index
             ? new NavigationCellAddress(CurrentMapId, index.VoxelIndex) : null;
 
-    internal bool OwnsRegistration(GridWorld world, WorldVoxelIndex index) =>
-        _occupancy.OwnsRegistration(world, index);
+    internal bool OwnsRegistration(GridWorld world, WorldVoxelIndex index, in OccupantHit<ISteeringNeighbor2D> hit) =>
+        // TopDownCell already established a registration. Check its grid lifetime
+        // against the published map before accepting even an exact ticket match.
+        _occupancy.Index.GetValueOrDefault() == index && _occupancy.OwnsRegistration(world, hit);
 
     Vector3d IVoxelOccupant.Position => new(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y);
 

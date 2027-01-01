@@ -24,11 +24,9 @@ instead of burying it in notes.
 
 Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Review [regional Flow costs](benchmark-signal-hardening-backlog.md#trb-benchmark-084) after publication.
-2. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
-   with GridForge, then refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
-   and [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
-3. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+1. Refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
+   at current reader limits, then update the [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
+2. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
    Test ordinary rallies and pursuit before deciding whether to reserve distinct places.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)

@@ -18,7 +18,7 @@ internal sealed class NeighborScan<T> : IDisposable where T : class, IVoxelOccup
 {
     private static readonly SwiftObjectPool<NeighborScan<T>> Pool = new(() => new NeighborScan<T>());
 
-    internal readonly SwiftList<T> Bodies = new();
+    internal readonly SwiftList<OccupantHit<T>> Hits = new();
     internal readonly GridScanScratch Scratch = new();
 
     private NeighborScan() { }
@@ -28,7 +28,7 @@ internal sealed class NeighborScan<T> : IDisposable where T : class, IVoxelOccup
     public void Dispose()
     {
         // Neither the last world's cells nor its actors should survive in the pool.
-        Bodies.Clear();
+        Hits.Clear();
         Scratch.Clear();
         Pool.Release(this);
     }

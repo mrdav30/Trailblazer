@@ -107,18 +107,18 @@ public partial class NavSteering
 
         // Independent agents continue to steer around each other when terrain overlays change.
         using var workspace = NeighborScan<ISteeringNeighbor>.Rent();
-        var bodies = workspace.Bodies;
-        GridScanManager.Resident.ScanRadiusInto(
+        var hits = workspace.Hits;
+        GridScanManager.Resident.ScanRadiusHitsInto(
             context.World,
             position,
             scanRadius,
-            bodies,
+            hits,
             workspace.Scratch);
 
         long scan = groupRadius > Fixed64.Zero ? groups.BeginScan() : 0;
-        for (int i = 0; i < bodies.Count; i++)
+        foreach (ref readonly var hit in hits.AsReadOnlySpan())
         {
-            ISteeringNeighbor other = bodies[i];
+            ISteeringNeighbor other = hit.Occupant;
             if (other.Radius <= Fixed64.Zero)
                 continue;
 
@@ -126,9 +126,7 @@ public partial class NavSteering
             if (otherId == id)
                 continue;
 
-            Vector3d otherPosition = other.Position;
-            Vector3d offset = otherPosition - position;
-            Fixed64 distSq = offset.Y == Fixed64.Zero ? offset.ToVector2d().MagnitudeSquared : offset.MagnitudeSquared;
+            Fixed64 distSq = hit.DistanceSquared;
             if (distSq <= Fixed64.Epsilon)
                 continue;
 
@@ -138,13 +136,14 @@ public partial class NavSteering
             bool closer = nearest.WouldSelect(otherId, distSq);
             if (peer == null && !closer)
                 continue;
-            if (other is Navigator navigator && !navigator.Occupancy.OwnsRegistration(context.World))
+            if (other is Navigator navigator && !navigator.Occupancy.OwnsRegistration(context.World, hit))
                 continue;
 
             if (peer != null && peer.LastScan != scan)
             {
                 peer.LastScan = scan;
-                forces.Add(otherPosition, offset, distSq, peer.Direction(other.Velocity), groupRadius, inverseRange);
+                Vector3d otherPosition = other.Position;
+                forces.Add(otherPosition, otherPosition - position, distSq, peer.Direction(other.Velocity), groupRadius, inverseRange);
             }
 
             if (closer)

@@ -7,6 +7,7 @@ using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using SwiftCollections;
+using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Xunit;
@@ -141,12 +142,26 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.Equal(original, retained);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var adopted));
             Assert.Equal(destinationTicket, adopted);
+
+            // A duplicate can appear first. Skipping it until the owned hit
+            // would change force accumulation order relative to other actors.
+            var hits = new SwiftList<OccupantHit<ISteeringNeighbor>>();
+            var scratch = new GridScanScratch();
+            bool AcceptsDuplicate()
+            {
+                GridScanManager.Resident.ScanRadiusHitsInto(context.World, observer, (Fixed64)4, hits, scratch);
+                var duplicate = Assert.Single(hits, hit => hit.Matches(original));
+                return navigator.Occupancy.OwnsRegistration(context.World, duplicate);
+            }
+
+            Assert.True(AcceptsDuplicate());
             Assert.Equal(new[] { previous.WorldIndex, target.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
             Assert.Equal((byte)1, previous.OccupantCount);
             Assert.Equal((byte)1, target.OccupantCount);
 
             navigator.AddPositionDelta(holeRoot - targetRoot);
             navigator.LateSimulate();
+            Assert.False(AcceptsDuplicate());
             Assert.Equal(new[] { previous.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
         }
         finally { navigator.Reset(); }

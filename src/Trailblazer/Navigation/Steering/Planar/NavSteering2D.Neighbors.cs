@@ -54,17 +54,16 @@ public sealed partial class NavSteering2D
         Fixed64 inverseRange = groupRange > Fixed64.Zero ? Fixed64.One / groupRange : Fixed64.Zero;
         var forces = new LocalSteering(origin);
         using var workspace = NeighborScan<ISteeringNeighbor2D>.Rent();
-        var bodies = workspace.Bodies;
-        GridScanManager.Resident.ScanRadiusInto(_context.World, center, range, bodies, workspace.Scratch, prism.Center.Y);
-        for (int i = 0; i < bodies.Count; i++)
+        var hits = workspace.Hits;
+        GridScanManager.Resident.ScanRadiusHitsInto(_context.World, center, range, hits, workspace.Scratch, prism.Center.Y);
+        foreach (ref readonly var hit in hits.AsReadOnlySpan())
         {
-            var body = bodies[i];
+            var body = hit.Occupant;
             Guid otherId = body.GlobalId;
             if (otherId == GlobalId || body.Radius <= Fixed64.Zero)
                 continue;
 
-            Vector3d position = body.Position;
-            Fixed64 distanceSquared = (position.ToVector2d() - center).MagnitudeSquared;
+            Fixed64 distanceSquared = hit.DistanceSquared;
             if (distanceSquared <= Fixed64.Epsilon)
                 continue;
 
@@ -73,7 +72,7 @@ public sealed partial class NavSteering2D
                     _groupSession!.Member!.RequestedDestination, _context.FrameCount)
                 : null;
             bool closer = nearest.WouldSelect(otherId, distanceSquared);
-            if ((peer == null && !closer) || !IsRegistered(body, position, map, layer))
+            if ((peer == null && !closer) || !IsRegistered(hit, map, layer, out Vector3d position))
                 continue;
 
             if (peer != null && peer.LastScan != scan)
@@ -92,9 +91,11 @@ public sealed partial class NavSteering2D
         return forces.Force(origin, BehaviorWeights).ToVector2d();
     }
 
-    private bool IsRegistered(ISteeringNeighbor2D body, Vector3d position,
-        NavigationMapInstance map, NavigationPlanarBinding layer)
+    private bool IsRegistered(in OccupantHit<ISteeringNeighbor2D> hit,
+        NavigationMapInstance map, NavigationPlanarBinding layer, out Vector3d position)
     {
+        var body = hit.Occupant;
+        position = body.Position;
         if (body.TopDownCell is not NavigationCellAddress cell || cell.MapId != map.MapId
             || cell.Index.y != layer.LayerIndex || position.Y != layer.EmbeddingY
             || !map.Map.GridBinding.TryGetCellPrism(cell.Index, out var prism) || !prism.Contains(position))
@@ -102,7 +103,7 @@ public sealed partial class NavSteering2D
 
         var index = NavigationPlanarWork.Pin(map, cell.Index);
         return body is Navigator2D controller
-            ? controller.OwnsRegistration(_context.World, index)
+            ? controller.OwnsRegistration(_context.World, index, hit)
             : GridOccupantManager.TryGetOccupancyTicket(_context.World, body, index, out _);
     }
 }

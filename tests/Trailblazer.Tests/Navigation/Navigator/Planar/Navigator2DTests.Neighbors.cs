@@ -4,6 +4,7 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Grids.Storage;
 using GridForge.Spatial;
+using SwiftCollections;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
@@ -89,13 +90,26 @@ public sealed partial class Navigator2DTests
             TopDownCell = new NavigationCellAddress("plane", below)
         };
         Assert.True(resident.TryAddVoxelOccupant(downstairs));
+
+        // A host may also register the winner in the first bucket scanned.
+        // Its duplicate cannot vouch for the controller's own ticket.
+        Assert.True(resident.TryGetVoxel(new VoxelIndex(7, 1, 0), out var duplicate));
+        Assert.True(resident.TryAddVoxelOccupant(duplicate!, right));
         Assert.Same(right, observer.FindNearestNeighbor(Fixed64.Two));
+
+        // Even the controller's own hit cannot prove a different address.
+        var hits = new SwiftList<OccupantHit<ISteeringNeighbor2D>>();
+        GridScanManager.Resident.ScanRadiusHitsInto(context.World, Vector2d.Zero, Fixed64.Two,
+            hits, new GridScanScratch(), Fixed64.One, occupant => occupant == right);
+        Assert.Equal(2, hits.Count);
+        Assert.All(hits, hit => Assert.False(right.OwnsRegistration(context.World, duplicate!.WorldIndex, hit)));
 
         // Re-registering the same body externally must not revive the controller's retired ticket.
         Assert.True(resident.TryGetVoxel(new VoxelIndex(9, 1, 0), out var cell));
         Assert.True(resident.TryRemoveVoxelOccupant(cell!, right));
         Assert.True(resident.TryAddVoxelOccupant(cell!, right));
         Assert.Same(left, observer.FindNearestNeighbor(Fixed64.Two));
+        Assert.True(resident.TryRemoveVoxelOccupant(duplicate!, right));
         Assert.True(resident.TryRemoveVoxelOccupant(cell!, right));
     }
 

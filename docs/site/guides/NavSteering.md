@@ -72,6 +72,10 @@ poses stable through the entire preparation batch. A failed handoff or a
 replaced controller ticket can leave a body invisible until it registers
 again. The [controller's accepted motion](Navigator.md) still stands.
 
+A resident scan can find the same body through several registrations.
+Steering uses the distance measured by GridForge and checks a Navigator's
+own ticket. An extra host registration cannot replace that ticket.
+
 The range is exclusive. Use local ranges whose squares fit in `Fixed64`.
 A negative range throws. Zero skips the scan. Both modes skip the caller and
 centers whose squared distance is at most `Fixed64.Epsilon`. Equal squared

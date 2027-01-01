@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-090`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-091`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -26,17 +26,13 @@ correctness defects.
 
 ### TRB-Benchmark-089 - Immediate planar retries with a full reader pool
 
-**High.** On `ab238102`, 872 of [1,000 top-down orders](done/2027-01-01-formation-placement-controls.md#first-64-steps)
-encountered the 128-reader limit at submission and still reported
-capacity pressure on step two with either algorithm. The first 64-step
-Immediate Flow case had still not completed when the combined replay
-was stopped after more than four CPU minutes. Both algorithms use
-the A* reader pool. [Immediate search](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarRouteWork.cs)
-can finish before attempting to reserve a result. [Steering](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Guidance.cs)
-can retry on every fixed step. Count expansions and allocations at 127,
-128 and 129 orders, then 1,000. Compare the Scheduled check after
-admission. Preserve direct route queries, terminal failure precedence,
-one-reader release and deterministic retries in both planar modes.
+**High, verified pending storage review.** [F1 retry measurements](done/benchmark-signal-evidence.md#immediate-planar-retries)
+confirmed 872 repeated searches per step at 1,000 orders. Immediate
+steering now checks the live start, world and exact reservation before
+rebuilding. No unchanged wait repeated a search. Fixed search and payload
+limits end the order. Review 8 B per session and 80 B per temporary
+payload wait against 1,064–1,096 B saved per waiting actor per step.
+Recheck if a released reader sits unused or repeated live edits dominate.
 
 <a id="trb-benchmark-088"></a>
 
@@ -51,6 +47,18 @@ scan. Test sharing within the same graph and raw world sequence only.
 Preserve candidate order, per-reader charges, bounded storage and
 invalidation on insertion, removal and publication. Compare sparse
 and dense grids, both hex orientations and the existing #081 controls.
+
+<a id="trb-benchmark-090"></a>
+
+### TRB-Benchmark-090 - First search costs for a planar crowd
+
+**Medium.** [#089’s initial burst](done/benchmark-signal-evidence.md#the-first-1000-orders)
+on `05a4c216` took 9.10 s for 1,000 Immediate A* orders and 6.86 s for
+Flow, before the first step. Even 128 orders with enough readers took
+over a second. Profile single and repeated origins at 1, 10, 128 and
+1,000. Separate swept-edge checks, endpoint work and extraction. Compare
+Scheduled pacing and [#082](#trb-benchmark-082) before changing retention.
+Preserve first answers, failure precedence, per-order budgets and tie order.
 
 ## Experimental Signals
 

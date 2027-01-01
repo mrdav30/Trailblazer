@@ -97,28 +97,30 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     internal static NavigationGuideStatus Find(GridWorld world, NavigationWorldGraphStore store,
         in NavigationPlanarRouteRequest request, NavigationAStarWorkspace? aStar, NavigationRayWork? ray,
         NavigationFlowFieldWorkspace? flow, Span<NavigationCellAddress> route, out int count, out Fixed64 cost,
-        NavigationAStarPayloadCache? retention, out NavigationAStarGuideLease? guide,
+        NavigationAStarPayloadCache? retention, out (NavigationAStarGuideLease? Lease, long BlockedBytes) result,
         in NavigationAgentProfile2D sideViewProfile = default)
     {
         count = 0;
         cost = default;
-        guide = default;
+        result = default;
         using var work = new NavigationPlanarRouteWork(world, store, request, aStar, ray, flow,
             sideViewProfile: sideViewProfile);
         while (work.Status == NavigationGuideStatus.Pending)
         {
             var unlimited = new NavigationAcquisitionSlice(int.MaxValue, int.MaxValue, int.MaxValue,
                 int.MaxValue, int.MaxValue);
-            work.Advance(ref unlimited, out _);
+            // Preserve fixed workspace refusals just as Scheduled does. Only
+            // successful searches can report a temporary payload shortage.
+            work.Advance(ref unlimited, out result.BlockedBytes);
         }
         if (work.Status != NavigationGuideStatus.Success)
             return work.Status;
         if (retention != null)
         {
             var unlimited = new NavigationAcquisitionSlice(int.MaxValue, int.MaxValue, int.MaxValue);
-            var status = work.PublishPin(retention, ref unlimited, out var pin, out _);
+            var status = work.PublishPin(retention, ref unlimited, out var pin, out result.BlockedBytes);
             if (status == NavigationGuideStatus.Success)
-                guide = retention.BindGuide(store, pin!);
+                result.Lease = retention.BindGuide(store, pin!);
             return status;
         }
         NavigationGuideStatus copyStatus = work.ResolveSnapshotStatus(route.Length < work._length

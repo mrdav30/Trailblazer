@@ -98,12 +98,12 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
 
     internal NavigationGuideStatus FindPlanar(GridWorld world, in NavigationPlanarRouteRequest request,
         Span<NavigationCellAddress> route, out int count, out Fixed64 cost,
-        NavigationAStarPayloadCache? retention, out NavigationAStarGuideLease? guide,
+        NavigationAStarPayloadCache? retention, out (NavigationAStarGuideLease? Lease, long BlockedBytes) result,
         in NavigationAgentProfile2D sideViewProfile = default)
     {
         count = 0;
         cost = default;
-        guide = default;
+        result = default;
         NavigationAStarQueryWork query = _queries[0];
         NavigationQueryCapacityReservation reservation;
         lock (_sync)
@@ -115,7 +115,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         try
         {
             return NavigationPlanarRouteWork.Find(world, _store, request, query.Workspace, query.RayWork,
-                null, route, out count, out cost, retention, out guide, sideViewProfile);
+                null, route, out count, out cost, retention, out result, sideViewProfile);
         }
         finally
         {

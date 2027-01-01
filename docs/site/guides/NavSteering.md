@@ -477,6 +477,17 @@ endpoint, search, [direct ray](#direct-travel) and payload limits.
 Returning another walker's lease cannot enlarge a fixed workspace.
 A refused replacement reports its own status directly.
 
+Top-down and side-view A* and Flow guides share the A* reader pool.
+In Immediate mode the first search can still tell you the goal is
+unreachable while the pool is full. If the route fits but has to wait
+for a reader or enough free bytes, leave the order in place. Steering
+checks the accepted start and available space each step. It searches
+again when space opens, the start cell changes or the world changes.
+If the search exhausts a fixed buffer or the route alone exceeds
+`MaxAStarSinglePayloadBytes`, the order stops with `CapacityExceeded`
+and `IsAwaitingGuidance` is false. For a large wave, use Scheduled to
+spread the initial searches across frames.
+
 Keep simulating and committing while `IsAwaitingGuidance` is true. Only new guided
 heading is zero. Gravity, platform displacement, host collision/contact
 correction, velocity, occupancy and committed-cell reporting continue. Waiting

@@ -2,6 +2,92 @@
 
 Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
+## Immediate planar retries
+
+For [#089](../benchmark-signal-hardening-backlog.md#trb-benchmark-089),
+replay the [F1 top-down floor](2027-01-01-formation-placement-controls.md#first-64-steps)
+on Windows x64, .NET 10.0.16 Release with default JIT settings. Compare `05a4c216` and the change with
+the same five pinned siblings. Submit the first N positions in order to
+(28, 19) before stepping. Keep the default 128 A* readers, no group,
+no veto and a maximum travel distance of ⅛. Run standalone steering
+and a steering-only Navigator2D separately. Include all actors in the
+prepare and commit loops even when their first acquisition reports
+`CapacityExceeded`.
+
+Count accepted expansion charges in `NavigationWorkMeter` and calls to
+`NavigationPlanarRouteWork.Find` in disposable builds. Separate submission
+from the following steps. The table shows one unchanged step after
+submission. A* and Flow are independent runs.
+
+| Orders | Searches before → after | A* expansions before → after | Flow expansions before → after |
+| ---: | ---: | ---: | ---: |
+| 127 | 0 → 0 | 0 → 0 | 0 → 0 |
+| 128 | 0 → 0 | 0 → 0 | 0 → 0 |
+| 129 | 1 → 0 | 427 → 0 | 321 → 0 |
+| 1,000 | 872 → 0 | 559,904 → 0 | 412,972 → 0 |
+
+In a second 129-order run, add a disjoint grid from (80, 0, 80) to
+(83, 1, 83) immediately after context simulation on step three. For
+either algorithm, steps 1–5 started 0, 0, 1, 128 and 0 searches.
+The waiting actor checked the new world before the next publication.
+Returning stale readers let it move by step four. One other walker
+then had to wait. Standalone and controller traces matched.
+
+The first 1,000 searches still expanded 647,000 / 504,500 nodes.
+Immediate returns search failures before testing publication space.
+Only a completed search refused for temporary reader or byte pressure
+can skip the next search. Scheduled can check minimum space earlier
+because it owns the pending order. A direct caller copying a route into
+a span needs no reader.
+
+In uninstrumented Release builds, measure the whole controller frame
+from context simulation through all commits and the late step. Use
+`Stopwatch` for elapsed time and the current thread allocation counter
+for bytes. Exclude order submission and logging. Alternate launch order
+over four pairs, taking steps 3–12 of each launch. Run 127, 128 and 129
+walkers in sequence, A* then Flow. Medians follow. Compare each case
+with its own baseline since JIT warmup differs across the sequence.
+
+| Walkers | A* ms | Flow ms | A* B | Flow B |
+| ---: | ---: | ---: | ---: | ---: |
+| 127 | 1.211 → 1.203 | 1.261 → 1.284 | 0 → 0 | 0 → 0 |
+| 128 | 1.215 → 1.238 | 0.750 → 0.750 | 0 → 0 | 0 → 0 |
+| 129 | 6.498 → 0.731 | 5.027 → 0.734 | 1,096 → 0 | 1,064 → 0 |
+
+The 127 and 128 controls overlapped. At 129 a single waiting actor
+accounted for most frame time. Setup adds 8 B per planar steering
+session on x64. The first temporary payload refusal adds 80 B for the start
+address, publication and world versions and required byte count.
+There is no retained graph, search workspace or lease.
+
+### The first 1,000 orders
+
+Run the 1,000-controller case in a fresh process, A* then Flow. Limit
+the baseline to two steps, as in F1. Run the candidate for 64. Each
+column comes from a single paired run.
+
+| Measurement | A* before → after | Flow before → after |
+| --- | ---: | ---: |
+| Submit the orders | 9.098 → 9.111 s | 6.863 → 6.883 s |
+| First step | 7,621 → 28.5 ms | 5,532 → 6.5 ms |
+| Second step | 7,574 → 10.6 ms | 5,538 → 6.0 ms |
+| Second step allocated | 955,800 → 88 B | 927,808 → 0 B |
+| Median candidate step 3–64 | 5.66 ms, 0 B | 6.04 ms, 0 B |
+
+The 872 refusals added 69,760 B at submission. In both builds 128
+actors moved by step two. At step 64 the same actors were traveling
+and 872 still lacked a reader. None of the waiting actors repeated a
+search in 64 steps. The trip continued beyond the measurement window.
+
+Standalone and controller traces agreed on all 64,000 actor steps per
+algorithm and mode, including proposals, accepted positions, headings,
+costs, status and arrival. At 127–129 the four-step traces also matched
+the baseline. Scheduled A* and Flow each charged 70 and 66 expansions on the first
+two steps at every size, with zero step-two controller allocations.
+At 1,000, 8 A* and 66 Flow actors moved by step 64. Keep the first
+searches visible when comparing a burst of Immediate orders with paced
+Scheduled work. Limits and the choice of acquisition mode are unchanged.
+
 ## Warm goal regions
 
 For [#077](../benchmark-signal-hardening-backlog.md#trb-benchmark-077)

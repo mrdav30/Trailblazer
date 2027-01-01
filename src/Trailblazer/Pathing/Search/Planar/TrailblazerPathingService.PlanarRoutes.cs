@@ -15,13 +15,13 @@ public sealed partial class TrailblazerPathingService
 {
     internal NavigationGuideStatus FindPlanarRoute(in NavigationPlanarRouteRequest request,
         PathAlgorithm algorithm, Span<NavigationCellAddress> route, out int count, out Fixed64 cost,
-        NavigationAStarPayloadCache? retention, out NavigationAStarGuideLease? guide,
+        NavigationAStarPayloadCache? retention, out (NavigationAStarGuideLease? Lease, long BlockedBytes) result,
         in NavigationAgentProfile2D sideViewProfile = default) =>
         algorithm == PathAlgorithm.AStar
             ? _navigationAStarAdmissionGate.FindPlanar(_context.World, request, route, out count, out cost,
-                retention, out guide, sideViewProfile)
+                retention, out result, sideViewProfile)
             : _navigationFlowAdmissionGate.FindPlanar(_context.World, request, route, out count, out cost,
-                retention, out guide, sideViewProfile);
+                retention, out result, sideViewProfile);
 
     internal static NavigationGuideStatus ResolvePlanarSnapshotStatus(NavigationGuideStatus status,
         NavigationWorldGraph captured, NavigationWorldGraph current,

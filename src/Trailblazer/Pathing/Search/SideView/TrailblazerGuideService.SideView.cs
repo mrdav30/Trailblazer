@@ -37,7 +37,7 @@ public sealed partial class TrailblazerGuideService
         Fixed64? arrivalRadius = null)
     {
         var status = RequestPlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
-            TraversalMedium.Solid, TraversalMedium.Solid, TraversalMedia.Solid, algorithm, budget, out var lease,
+            TraversalMedium.Solid, TraversalMedium.Solid, TraversalMedia.Solid, algorithm, budget, out var lease, out _,
             allowTransitions, arrivalRadius);
         guide = new NavigationSideViewGuideLease(lease);
         return status;
@@ -56,7 +56,7 @@ public sealed partial class TrailblazerGuideService
         out NavigationSideViewGuideLease guide, bool allowTransitions = false, Fixed64? arrivalRadius = null)
     {
         var status = RequestPlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
-            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var lease,
+            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var lease, out _,
             allowTransitions, arrivalRadius);
         guide = new NavigationSideViewGuideLease(lease);
         return status;

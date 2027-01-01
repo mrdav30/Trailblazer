@@ -12,6 +12,50 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Theory]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    public void ImmediatePlanarWaitRechecksSideViewSupportBeforeRetry(PathAlgorithm algorithm, bool airborne)
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var actor = new NavSteering2D(context, "side", Guid.Parse("1242f24a-6683-4007-8b3b-5ab34fe0b242"),
+            Grounded(default), Profile);
+        var leases = new NavigationSideViewGuideLease[context.Settings.QueryLimits.MaxAStarActivePayloadLeases];
+        try
+        {
+            for (int i = 0; i < leases.Length; i++)
+                Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestSideViewGuide(
+                    GuidedAddress(0), GuidedAddress(1), Profile, SideViewPolicy, algorithm, SideViewBudget, out leases[i]));
+            Assert.Equal(NavigationGuideStatus.CapacityExceeded, actor.ApplySideViewGuidedTrekRequest(
+                GuidedAddress(0), GuidedAddress(1), SideViewPolicy, algorithm, SideViewBudget));
+            var accepted = airborne ? new NavigationMotionResult2D(actor.Pose, NavigationSupportStatus.NoSupport) : Grounded(default);
+            for (int i = 0; i < 8; i++)
+                Wait(Grounded(default));
+            Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(() => Wait(accepted)));
+            Assert.Equal(NavigationGuideStatus.CapacityExceeded, actor.GuidanceStatus);
+            if (!airborne)
+                leases[0].Dispose();
+            Wait(Grounded(default));
+            Assert.Equal(airborne ? NavigationGuideStatus.InvalidStart : NavigationGuideStatus.Success, actor.GuidanceStatus);
+            Assert.False(actor.IsAwaitingGuidance);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+                lease.Dispose();
+        }
+
+        void Wait(NavigationMotionResult2D result)
+        {
+            context.Simulate();
+            actor.Simulate(Fixed64.Eighth);
+            actor.LateSimulate(result);
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
     public void ScheduledPlanarSideViewRechecksTheAcceptedFootBeforeTicketAdmission(PathAlgorithm algorithm)

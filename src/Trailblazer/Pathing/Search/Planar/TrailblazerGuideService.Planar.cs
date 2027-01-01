@@ -15,10 +15,12 @@ public sealed partial class TrailblazerGuideService
     internal NavigationGuideStatus RequestPlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
         in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, NavigationMode2D mode,
         TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
-        NavigationWorkBudget budget, out NavigationGuideLease guide, bool allowTransitions, Fixed64? arrivalRadius)
+        NavigationWorkBudget budget, out NavigationGuideLease guide, out long blockedBytes, bool allowTransitions,
+        Fixed64? arrivalRadius)
     {
         EnsureUsable();
         guide = default;
+        blockedBytes = 0;
         var status = NavigationPlanarRouteRequest.TryCreate(start, end, profile, areaPolicy, mode, startMedium,
             endMedium, allowedMedia, algorithm, budget, allowTransitions, out var query, arrivalRadius);
         if (status != NavigationGuideStatus.Success)
@@ -27,8 +29,9 @@ public sealed partial class TrailblazerGuideService
         var pathing = _context.Pathing;
         status = pathing.FindPlanarRoute(query, algorithm, default, out _, out _,
             pathing.NavigationAStarAdmissionGate.PayloadCache, out var acquired, profile);
-        if (acquired != null)
-            guide = new NavigationGuideLease(acquired);
+        blockedBytes = acquired.BlockedBytes;
+        if (acquired.Lease != null)
+            guide = new NavigationGuideLease(acquired.Lease);
         return status;
     }
 

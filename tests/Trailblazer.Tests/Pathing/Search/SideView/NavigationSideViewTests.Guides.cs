@@ -36,7 +36,8 @@ public sealed partial class NavigationSideViewTests
         var small = new NavigationAStarPayloadCache(context.World, 1, exactBytes, exactBytes - 1, exactBytes, 2);
         pathing.FindPlanarRoute(request, algorithm, default, out _, out _, small, out var unavailable, profile)
             .Should().Be(NavigationGuideStatus.CapacityExceeded);
-        unavailable.Should().BeNull();
+        unavailable.Lease.Should().BeNull();
+        unavailable.BlockedBytes.Should().Be(NavigationPayloadShortfall.Impossible);
         small.ActiveLeaseCount.Should().Be(0);
         small.ReservedPayloadBytes.Should().Be(0);
 

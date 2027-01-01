@@ -90,8 +90,8 @@ public sealed partial class TrailblazerPathingService
         if (status != NavigationGuideStatus.Success)
             return status;
         status = FindPlanarRoute(request, algorithm, route, out count, out cost, retention, out var acquired);
-        if (acquired != null)
-            guide = new NavigationTopDownGuideLease(acquired);
+        if (acquired.Lease != null)
+            guide = new NavigationTopDownGuideLease(acquired.Lease);
         return status;
     }
 

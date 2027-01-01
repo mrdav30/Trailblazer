@@ -71,8 +71,9 @@ public sealed partial class NavSteering2D : IDisposable
     public Fixed64 GuideCost { get; private set; }
 
     /// <summary>Gets whether a live trek is waiting for a guide or a moved-origin connector.</summary>
-    /// <remarks>Continue stepping while waiting. A terminal capacity refusal leaves this false
-    /// and keeps <see cref="GuidanceStatus"/> available for diagnosis.</remarks>
+    /// <remarks>Keep stepping while a reader or active bytes are temporarily unavailable.
+    /// A fixed search buffer or single payload limit can end the order with this flag false
+    /// and <see cref="GuidanceStatus"/> set to <see cref="NavigationGuideStatus.CapacityExceeded"/>.</remarks>
     public bool IsAwaitingGuidance => _hasIntent && !HasArrived
         && (!_guide.HasValue ? CanRetry(GuidanceStatus.GetValueOrDefault())
             : _requiresConnector && (_waitingForTurn || GuidanceStatus == NavigationGuideStatus.CapacityExceeded));

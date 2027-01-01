@@ -272,8 +272,8 @@ public sealed partial class NavigationTopDownTests
         NavigationGuideStatus Find(NavigationAStarPayloadCache retention, out NavigationTopDownGuideLease result)
         {
             var status = NavigationPlanarRouteWork.Find(context.World, store, request, workspace, ray, null, default,
-                out _, out _, retention, out var lease);
-            result = lease == null ? default : new NavigationTopDownGuideLease(lease);
+                out _, out _, retention, out var publication);
+            result = publication.Lease == null ? default : new NavigationTopDownGuideLease(publication.Lease);
             return status;
         }
     }

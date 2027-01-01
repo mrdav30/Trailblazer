@@ -18,11 +18,30 @@ public sealed partial class NavSteering2D
     private long _lastAcquisitionFrame = -1;
     private NavigationGuideRequest? _guideRequest;
     private NavigationAdmissionInterest? _admission;
+    private PayloadWait? _payloadWait;
     private Vector2d _queuedOrigin;
     private NavigationValidationInterest? _connectorValidation;
     private bool _requiresConnector;
     private bool _waitingForTurn;
     private bool _interruptedLeg;
+
+    // The installed trek fixes the goal, profile, medium and budget until
+    // ReleaseRequest. A wait never owns a graph, workspace, path or reader.
+    private sealed class PayloadWait
+    {
+        internal NavigationCellAddress Start;
+        internal long GraphVersion;
+        internal (long Spawn, uint Version, ulong Sequence) Epoch;
+        internal long Bytes;
+
+        internal bool StillBlocked(TrailblazerWorldContext context, NavigationCellAddress start)
+        {
+            var world = context.World;
+            return Start == start && GraphVersion == context.Pathing.NavigationGraphStore.Current.GraphVersion
+                && Epoch.Equals((world.SpawnToken, world.Version, world.ChangeSequence))
+                && context.Pathing.NavigationAStarAdmissionGate.PayloadCache.GetPayloadShortfall(Bytes) != 0;
+        }
+    }
 
     /// <summary>Gets the policy used for future guide acquisition.</summary>
     public NavigationAcquisitionMode AcquisitionMode { get; private set; }
@@ -41,6 +60,7 @@ public sealed partial class NavSteering2D
         if (AcquisitionMode == mode)
             return;
         AcquisitionMode = mode;
+        _payloadWait = null;
         if (_guideRequest != null || _admission?.Owner != null)
         {
             ReleaseRequest();
@@ -119,7 +139,8 @@ public sealed partial class NavSteering2D
         var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
         // A replacement cannot borrow the active journey's priority.
         var attempt = new NavigationAdmissionAttempt(_admission, initial && _hasIntent);
-        var status = RequestRoute(ref trek, goal, initial, ref attempt, out var center, out var guide, out var request);
+        var status = RequestRoute(ref trek, goal, initial, ref attempt, out var center, out var guide,
+            out var request, out var shortage);
         status = TrailblazerPathingService.ResolvePlanarSnapshotStatus(status, graph, pathing.NavigationGraphStore.Current,
             epoch, (world.SpawnToken, world.Version, world.ChangeSequence));
         if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
@@ -141,6 +162,7 @@ public sealed partial class NavSteering2D
         }
 
         _lastAcquisitionFrame = _context.FrameCount;
+        RecordPayloadWait(status, shortage, graph.GraphVersion, epoch, ref attempt);
         _admission = attempt.Interest;
         if (_admission?.Owner != null && _binding.Mode == NavigationMode2D.SideView)
             _resumeSideView = true;
@@ -154,23 +176,36 @@ public sealed partial class NavSteering2D
         return status;
     }
 
+    // Only record a shortage after the final snapshot check and replacement
+    // decision. A refused replacement must leave the previous wait intact.
+    private void RecordPayloadWait(NavigationGuideStatus status, (NavigationCellAddress Start, long Bytes) shortage,
+        long graphVersion, (long Spawn, uint Version, ulong Sequence) epoch, ref NavigationAdmissionAttempt attempt)
+    {
+        if (status != NavigationGuideStatus.CapacityExceeded)
+        {
+            _payloadWait = null;
+            return;
+        }
+
+        attempt.Impossible |= shortage.Bytes == NavigationPayloadShortfall.Impossible;
+        if (shortage.Bytes > 0)
+        {
+            _payloadWait ??= new PayloadWait();
+            _payloadWait.Start = shortage.Start;
+            _payloadWait.GraphVersion = graphVersion;
+            _payloadWait.Epoch = epoch;
+            _payloadWait.Bytes = shortage.Bytes;
+        }
+    }
+
     private NavigationGuideStatus RequestRoute(ref PlanarTrek trek, NavigationCellAddress goal, bool initial,
         ref NavigationAdmissionAttempt attempt, out Vector2d center, out NavigationGuideLease guide,
-        out NavigationGuideRequest? request)
+        out NavigationGuideRequest? request, out (NavigationCellAddress Start, long Bytes) shortage)
     {
+        shortage = default;
         guide = default;
         request = null;
-        center = Pose.Center;
-        NavigationCellAddress start;
-        NavigationGuideStatus status;
-        if (_binding.Mode == NavigationMode2D.SideView)
-        {
-            status = ResolveSideViewSource(ref trek, initial, out center);
-            start = trek.Source;
-        }
-        else
-            status = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, center, NavigationProfile.Radius,
-                trek.Policy, _actor.Medium, NavigationProfile.Capabilities, trek.Budget, out start, CurrentMapId);
+        var status = ResolveRouteStart(ref trek, initial, out var start, out center);
         if (status != NavigationGuideStatus.Success)
             return status;
 
@@ -179,8 +214,29 @@ public sealed partial class NavSteering2D
             return _context.Guides.SchedulePlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
                 trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out request, trek.AllowTransitions,
                 trek.Range, ref attempt);
+
+        // First attempts and replacements must still report terminal search
+        // failures. Retry only after checking the live foot and its support.
+        if (!initial && _payloadWait != null && _payloadWait.StillBlocked(_context, start))
+            return NavigationGuideStatus.CapacityExceeded;
+        shortage.Start = start;
         return _context.Guides.RequestPlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
-            trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out guide, trek.AllowTransitions, trek.Range);
+            trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out guide, out shortage.Bytes,
+            trek.AllowTransitions, trek.Range);
+    }
+
+    private NavigationGuideStatus ResolveRouteStart(ref PlanarTrek trek, bool initial,
+        out NavigationCellAddress start, out Vector2d center)
+    {
+        if (_binding.Mode == NavigationMode2D.SideView)
+        {
+            var status = ResolveSideViewSource(ref trek, initial, out center);
+            start = trek.Source;
+            return status;
+        }
+        center = Pose.Center;
+        return _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, center, NavigationProfile.Radius,
+            trek.Policy, _actor.Medium, NavigationProfile.Capabilities, trek.Budget, out start, CurrentMapId);
     }
 
     internal void AdvanceAcquisition()
@@ -312,6 +368,7 @@ public sealed partial class NavSteering2D
 
     internal void ReleaseRequest()
     {
+        _payloadWait = null;
         _admission?.Cancel();
         ReleaseRequest(ref _guideRequest);
     }

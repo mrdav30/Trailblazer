@@ -328,8 +328,8 @@ That total includes the Scheduled cases. [Immediate planar
 acquisition](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarRouteWork.cs)
 advances the route without a retention check, then tries to reserve
 the result. [Scheduled steering](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
-can check for room after endpoint admission. Count actual searches on
-retries in [#089](../benchmark-signal-hardening-backlog.md#trb-benchmark-089).
+can check for room after endpoint admission. [The #089 follow-up](benchmark-signal-evidence.md#immediate-planar-retries)
+measured the retries and completed the full 64 steps after the fix.
 
 ## Verification boundary
 

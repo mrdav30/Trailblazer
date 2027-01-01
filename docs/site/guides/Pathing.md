@@ -252,13 +252,11 @@ to skip that search. Steering still checks the proposed movement.
 
 ### Sizing concurrent acquisitions
 
-Set `NavigationQueryLimits.MaxConcurrentNavigationQueries` to the number of
-acquisitions your host needs in flight at once. A* and Flow share this ceiling.
-Trailblazer allocates one set of ray buffers per search slot when the
-context attaches. Two slots let one A* search overlap one Flow search.
-Each keeps its own progress, map limits and dependency checks. Public
-requests enter one at a time per algorithm. A second immediate request
-for the same algorithm can return `CapacityExceeded` even with spare slots.
+The default **two search slots** let one A* search overlap one Flow search.
+Spatial, top-down and side-view requests share these slots. For example,
+a scheduled top-down A* search can stay in progress while a spatial caller
+requests a Flow field. A second immediate A* request can return
+`CapacityExceeded` until the first search releases its slot.
 
 Use one slot when your host finishes each acquisition before starting the next.
 Count a scheduled acquisition as in flight while it holds its working slot
@@ -268,11 +266,13 @@ A slot can handle a new acquisition while earlier guides stay checked out.
 For example, 1,000 agents following one Flow field can use one search slot
 if the host acquires guides serially. Allow a reader per live lease plus
 room for pending reservations in that pool. Raising the payload byte ceiling
-permits more data to be retained as needed. Adding a search slot costs
-memory even before any maps or agents are registered. Keep the slot count within
-`MaxConcurrentSnapshotLeases`. The default of eight accommodates internal
-batches. Increasing it cannot make the public scheduler run more searches
-in parallel.
+permits more data to be retained as needed.
+
+Each slot reserves search workspaces and ray buffers when the context
+attaches. Keep `NavigationQueryLimits.MaxConcurrentNavigationQueries` within
+`MaxConcurrentSnapshotLeases` (eight by default). More than two search
+slots can accommodate wider internal batches. Public requests still enter
+one at a time per algorithm.
 
 When replacing a world, budget for both contexts if their lifetimes overlap.
 Dispose leases and controllers before the old context, then release references
@@ -716,7 +716,7 @@ Size each limit for the job it does.
 | Resource | Default | What uses it |
 | --- | --- | --- |
 | Scheduled requests | 65 tickets, 128 KiB of descriptors | Orders waiting, building or ready to collect. A replacement may need a ticket before the old one is released. Long map and policy IDs cost more bytes. |
-| Search workspaces | 8 concurrent queries | A batch or an in-flight search. Keeping a guide after the search finishes frees its workspace. |
+| Search workspaces | 2 concurrent queries | One A* and one Flow search can overlap. Completed guides release their workspaces. |
 | Active guides | 128 places and 80 MiB per pool | A walker reading a route, a reservation or a pin holding a shared result. Spatial Flow has one pool. Spatial A* and both planar algorithms share the other. |
 | Graph snapshots | 8 concurrent checkouts | Queries and readers sampling at the same instant. Each walker keeps its own progress. Spatial Flow reuses temporary recovery buffers after each sample. |
 

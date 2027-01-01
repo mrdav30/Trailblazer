@@ -225,6 +225,78 @@ the complete frame containing each peak alongside typical frame time.
 
 ## Closed Signals
 
+### TRB-Benchmark-087 - Default search capacity
+
+**Decision.** Reserve two search slots on attachment. The
+[coordinator](../../../src/Trailblazer/Pathing/Search/Admission/NavigationQueryAdmissionCoordinator.cs)
+allows one active request or batch per algorithm. Public Immediate and
+Scheduled requests each use one slot, including planar routes. Raising
+the ceiling to eight had no effect on public concurrency. Keep the
+eight-item batch envelope. With two free slots an internal batch admits
+at most the first two items in deterministic order. Graph or payload
+limits can further reduce that prefix. Larger configured capacities
+still reserve workers up front.
+
+**Memory.** Repeat [#085’s slot and world captures](#trb-benchmark-085---shared-search-ray-buffers)
+on `4547fe2d`, then refresh FixedMathSharp to `d35a8113`,
+SwiftCollections to `825ac4dd` and Gravitas to `0a792ccd`. Compare that
+control with the new default on the same stack. GridForge stays at
+`cfb494fb` for registration-aware scans. Keep eight snapshot checkouts
+and 128 readers per pool. With background GC off, each owned world saves
+29,305,440 B (56,666,848 → 27,361,408 B). Two live worlds save 58,610,880 B
+(113,333,344 → 54,722,464 B retained after collection). Release and
+ReleaseLean matched on all 60 setup samples and the allocation and
+admission results of all 256 slot samples.
+
+A separate trial capped workers in each gate at the smaller of the slot
+count and `MaxBatchItems`. Setting the latter to one took setup to
+25,180,968 B but rejected every multi-item batch before admission.
+Keep the extra 2,180,440 B to preserve the batch envelope and avoid
+building a second worker during acquisition.
+
+**Creation and replacement.** Use [#085’s startup probe](#search-buffer-timings)
+with default GC. Compare the original, refreshed and two-slot builds
+in 24 fresh process triples per pattern, alternating order. Dispose the
+previous world before the next creation (serial) or immediately after
+it (overlap). Measure creation only. Report median elapsed milliseconds
+by position and median paired total cycle changes versus eight slots
+on the refreshed stack.
+
+| Three worlds | First | Second | Third | Total cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Serial, eight slots | 50.41 | 11.81 | 4.45 | baseline |
+| Serial, two slots | 49.23 | 0.70 | 0.66 | −25.2% |
+| Overlap, eight slots | 49.82 | 12.39 | 3.58 | baseline |
+| Overlap, two slots | 49.02 | 0.72 | 0.72 | −22.4% |
+
+Against the original pins the savings were 24.9% and 23.1%.
+Record `GC.CollectionCount` and `GC.GetTotalPauseDuration` around creation.
+In five additional pairs per pattern, observe runtime GC start and end
+events separately from timings. Both widths collected twice during first
+use. Eight slots triggered a generation 2 collection during the second
+creation. Two slots triggered no collections during the second or third.
+This does not isolate the cause of every pause.
+
+Extend each pattern to 32 creations over eight more triples. Collections
+returned. Take the second slowest of creations 2–32 as each run’s p95.
+The median p95 fell from 22.88 to 14.37 ms serially and from 21.21 to
+15.33 ms with overlap.
+Sum cycles for all 32 creations before comparing each pair. The median
+savings were 57.8% and 59.2% respectively on matching pins (57.5%
+and 58.9% versus the original build).
+
+**Batch control.** In a disposable copy of the
+[slot capture](../../benchmarking.md#query-slot-reservation), request
+two and eight slots explicitly. After the first mixed batch on each map,
+warm 50 repeats and measure 500 more on that map. Run one warmup round
+then two measured rounds in eight fresh process triples. All three builds
+published the expected prefix at cost 15. First batches allocated 18,792
+and 102,152 B respectively. All 8,000 warm samples per width per build
+allocated 0 B inside the measured operation. With the refreshed pins,
+two-slot warm medians ranged from 49–88 µs per batch before the change
+and 49–89 µs after it. Eight-slot medians ranged from 140–197 µs before
+and 139–194 µs after. These runs show no consistent timing change.
+
 ### TRB-Benchmark-085 - Shared search ray buffers
 
 Compare `01f50a9b` with [#085](../benchmark-signal-hardening-backlog.md#trb-benchmark-085)

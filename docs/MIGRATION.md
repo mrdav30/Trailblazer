@@ -57,8 +57,11 @@ Scheduled tickets, 128 KiB for descriptors and 128 active slots per pool.
 Each pool can grow to 80 MiB of active data. The scheduler can check 32
 endpoint candidates and perform 96 counted operations per frame. More
 walkers can start together. Recheck peak frame costs and replay timings.
-The eight concurrent query slots, eight snapshot checkouts and cache
-limits are unchanged.
+The [default search capacity](site/guides/Pathing.md#sizing-concurrent-acquisitions)
+drops from eight slots to two. This still allows one A* and one Flow
+request in flight together across all dimensions. Hosts that read
+`NavigationQueryLimits.Default.MaxConcurrentNavigationQueries` now see
+`2`. The eight snapshot checkouts and cache limits are unchanged.
 
 `TrailblazerWorldContext.CreateOwned()` and the static `Default` properties
 use the loaded library's settings. C# embeds omitted optional arguments
@@ -75,7 +78,8 @@ var previous = SizeForCrowd(
     activeBytesPerPool: 4L * 1024 * 1024,
     scheduling: new NavigationSchedulingSettings(
         maxRetainedRequests: 8, maxRetainedDescriptorBytes: 65_536,
-        endpointCandidateStepLimit: 1, operationStepLimit: 64));
+        endpointCandidateStepLimit: 1, operationStepLimit: 64),
+    concurrentQueries: 8);
 using var world = TrailblazerWorldContext.CreateOwned(settings: previous);
 ```
 

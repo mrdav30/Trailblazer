@@ -210,18 +210,22 @@ public sealed partial class NavigationTopDownTests
     }
 
     [Theory]
+    [InlineData(PathAlgorithm.AStar, PathAlgorithm.FlowField, null)]
+    [InlineData(PathAlgorithm.FlowField, PathAlgorithm.AStar, null)]
     [InlineData(PathAlgorithm.AStar, PathAlgorithm.AStar, 8)]
     [InlineData(PathAlgorithm.FlowField, PathAlgorithm.FlowField, 8)]
     [InlineData(PathAlgorithm.AStar, PathAlgorithm.FlowField, 1)]
     [InlineData(PathAlgorithm.FlowField, PathAlgorithm.AStar, 1)]
-    public void ScheduledRoute_RetainsAlgorithmLaneUntilCancelled(PathAlgorithm algorithm, PathAlgorithm next, int slots)
+    public void ScheduledRoute_RetainsOnlyItsAlgorithmLaneUntilCancelled(PathAlgorithm algorithm, PathAlgorithm next, int? slots)
     {
         using var context = CreateScheduledPlanarContext(concurrentQueries: slots);
         using var request = SchedulePlanar(context, algorithm);
         SimulateScheduled(context);
-        context.Guides.RequestTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
-            TraversalMedium.Solid, TraversalCapability.None, next, RouteBudget(), out _)
-            .Should().Be(NavigationGuideStatus.CapacityExceeded);
+        var status = context.Guides.RequestTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
+            TraversalMedium.Solid, TraversalCapability.None, next, RouteBudget(), out var concurrent);
+        using (concurrent)
+            status.Should().Be(slots == 1 || algorithm == next
+                ? NavigationGuideStatus.CapacityExceeded : NavigationGuideStatus.Success);
         request.Dispose();
         context.Guides.RequestTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
             TraversalMedium.Solid, TraversalCapability.None, next, RouteBudget(), out var guide)

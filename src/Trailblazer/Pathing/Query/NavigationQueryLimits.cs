@@ -14,12 +14,12 @@ public readonly struct NavigationQueryLimits
     public const int MaximumBatchItems = 256;
 
     /// <summary>Gets the recommended finite navigation query limits.</summary>
-    /// <remarks>Eight concurrent queries share snapshot capacity. Each active pool allows
-    /// 128 readers and reservations combined, subject to its own 80 MiB byte limit.</remarks>
+    /// <remarks>Two search slots let public A* and Flow requests overlap. Each active pool
+    /// allows 128 readers and reservations combined, subject to its own 80 MiB byte limit.</remarks>
     public static NavigationQueryLimits Default { get; } = new(
         maxBatchItems: 8,
         maxBatchDescriptorBytes: 65_536,
-        maxConcurrentNavigationQueries: 8,
+        maxConcurrentNavigationQueries: 2,
         aStarWorkspaceMapCapacity: 16,
         aStarWorkspaceEndpointPageCapacity: 512,
         aStarWorkspaceComponentCapacity: 512,
@@ -168,6 +168,8 @@ public readonly struct NavigationQueryLimits
     public long MaxBatchDescriptorBytes { get; }
 
     /// <summary>Gets the aggregate maximum concurrently admitted A* and Flow queries.</summary>
+    /// <remarks>Each slot reserves workspace at world creation. Public requests use at most
+    /// one slot per algorithm across all dimensions. Completed guides release their search slots.</remarks>
     public int MaxConcurrentNavigationQueries { get; }
 
     /// <summary>Gets the map capacity of each exclusive A* workspace.</summary>

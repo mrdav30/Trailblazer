@@ -39,7 +39,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Use GridForge's dependency pins and verify the combined graph with Gravitas.
+      # Follow Gravitas for shared dependencies. Trailblazer needs the newer
+      # GridForge registration-aware scans, so validate both consumers here.
       - name: Checkout Chronicler
         if: env.UseLocalLsfStack == 'true'
         uses: actions/checkout@v6
@@ -54,7 +55,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/FixedMathSharp
-          ref: 3c2ec5cbb54cfdcd5dd3a91d6cbb5c743e719ee9
+          ref: d35a8113e6813c0150aa8c41587e5d1b0104cf9e
           path: FixedMathSharp
           persist-credentials: false
 
@@ -63,7 +64,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/SwiftCollections
-          ref: a2e6b27f68a499bd0b7d80909e82418da850d663
+          ref: 825ac4dd11b5dcdd757093a75830d4a27c1218c6
           path: SwiftCollections
           persist-credentials: false
 
@@ -81,7 +82,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/Gravitas
-          ref: 17ce79a0944d8bc5dfcf51c2770c00ed95cc5c90
+          ref: 0a792ccd089e25bba92656a7fc14fe369882d671
           path: Gravitas
           persist-credentials: false
 

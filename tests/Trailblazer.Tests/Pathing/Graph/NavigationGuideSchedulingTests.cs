@@ -914,15 +914,17 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Theory]
-    [InlineData(PathAlgorithm.AStar)]
-    [InlineData(PathAlgorithm.FlowField)]
-    public void BatchPublicationPreservesInputIdentityAfterCallerReusesStorage(PathAlgorithm algorithm)
+    [InlineData(PathAlgorithm.AStar, null)]
+    [InlineData(PathAlgorithm.AStar, 3)]
+    [InlineData(PathAlgorithm.FlowField, null)]
+    [InlineData(PathAlgorithm.FlowField, 3)]
+    public void BatchPublicationPreservesInputIdentityAfterCallerReusesStorage(PathAlgorithm algorithm, int? slots)
     {
-        using var context = CreateRegionWorld(algorithm, out var road);
+        using var context = CreateRegionWorld(algorithm, out var road, concurrentQueries: slots);
         var outside = FromCell(road, -61);
         var unreachable = new PathQuery(road.Start, outside.Start, road.Agent, road.AreaPolicy,
             road.Traversal, algorithm, road.Budget, false);
-        // Sort order is 1, 2, 0. Publish the tie one at a time in original input order.
+        // The default admits only the tie (1, 2). A third slot admits input 0 last.
         PathQueryBatchItem[] items = [new(30, road), new(10, outside), new(10, unreachable)];
         var batch = new PathQueryBatch(items, items.Length);
         if (algorithm == PathAlgorithm.AStar)
@@ -938,7 +940,8 @@ public sealed partial class NavigationGuideSchedulingTests
                 Assert.Equal(NavigationAStarQueryStatus.Pending, work.GetStatus(2));
                 Assert.Equal(1, work.PublishReadyPrefix(1));
                 Assert.Equal(NavigationAStarQueryStatus.InvalidEnd, work.GetStatus(2));
-                Assert.Equal(NavigationAStarQueryStatus.Pending, work.GetStatus(0));
+                Assert.Equal(slots == 3 ? NavigationAStarQueryStatus.Pending : NavigationAStarQueryStatus.CapacityExceeded,
+                    work.GetStatus(0));
             }
         }
         else
@@ -954,7 +957,8 @@ public sealed partial class NavigationGuideSchedulingTests
                 Assert.Equal(NavigationFlowQueryStatus.Pending, work.GetStatus(2));
                 Assert.Equal(1, work.PublishReadyPrefix(1));
                 Assert.Equal(NavigationFlowQueryStatus.InvalidEnd, work.GetStatus(2));
-                Assert.Equal(NavigationFlowQueryStatus.Pending, work.GetStatus(0));
+                Assert.Equal(slots == 3 ? NavigationFlowQueryStatus.Pending : NavigationFlowQueryStatus.CapacityExceeded,
+                    work.GetStatus(0));
             }
         }
 
@@ -1127,6 +1131,8 @@ public sealed partial class NavigationGuideSchedulingTests
             new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest request = Schedule(context, query);
         context.Simulate();
+        var other = algorithm == PathAlgorithm.AStar ? PathAlgorithm.FlowField : PathAlgorithm.AStar;
+        RequestSynchronously(context, WithAlgorithm(query, other)).Should().Be(NavigationGuideStatus.Success);
         RequestSynchronously(context, query).Should().Be(NavigationGuideStatus.CapacityExceeded);
         request.Dispose();
         RequestSynchronously(context, query).Should().Be(NavigationGuideStatus.Success);

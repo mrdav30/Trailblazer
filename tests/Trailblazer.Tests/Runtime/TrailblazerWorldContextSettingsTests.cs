@@ -67,7 +67,7 @@ public sealed class TrailblazerWorldContextSettingsTests
         settings.Scheduling.OperationStepLimit.Should().Be(96);
         settings.QueryLimits.MaxBatchItems.Should().Be(8);
         settings.QueryLimits.MaxBatchDescriptorBytes.Should().Be(65_536);
-        settings.QueryLimits.MaxConcurrentNavigationQueries.Should().Be(8);
+        settings.QueryLimits.MaxConcurrentNavigationQueries.Should().Be(2);
         settings.QueryLimits.AStarWorkspaceMapCapacity.Should().Be(16);
         settings.QueryLimits.AStarWorkspaceEndpointPageCapacity.Should().Be(512);
         settings.QueryLimits.AStarWorkspaceComponentCapacity.Should().Be(512);

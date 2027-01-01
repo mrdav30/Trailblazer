@@ -354,6 +354,27 @@ public sealed partial class NavigationSideViewTests
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, PathAlgorithm.FlowField)]
+    [InlineData(PathAlgorithm.FlowField, PathAlgorithm.AStar)]
+    public void ScheduledStepLeavesTheOtherAlgorithmAvailable(PathAlgorithm scheduled, PathAlgorithm immediate)
+    {
+        using var context = ScheduledStepScene();
+        var profile = Profile(Fixed64.Half, up: Fixed64.Quarter);
+        using var request = ScheduleStep(context, scheduled, profile);
+        TickScheduledSideView(context);
+
+        RequestSideView(context, Cell(0), Cell(1), profile, immediate, out var guide)
+            .Should().Be(NavigationGuideStatus.Success);
+        using var held = guide;
+        RequestSideView(context, Cell(0), Cell(1), profile, scheduled, out _)
+            .Should().Be(NavigationGuideStatus.CapacityExceeded);
+        RunScheduled(context, request).Should().Be(NavigationGuideStatus.Success);
+        request.TryTakeSideViewGuide(out var ready).Should().BeTrue();
+        using (ready)
+            ready.TotalCost.Should().Be(held.TotalCost);
+    }
+
     private static TrailblazerWorldContext ScheduledStepScene(NavigationSchedulingSettings? scheduling = null,
         long? maxBatchDescriptorBytes = null)
     {

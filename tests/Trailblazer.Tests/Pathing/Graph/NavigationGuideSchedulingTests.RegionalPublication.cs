@@ -248,10 +248,12 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     private static TrailblazerWorldContext CreateRegionWorld(PathAlgorithm algorithm, out PathQuery query,
-        bool lowCeiling = false, bool hole = false, NavigationSchedulingSettings? pacing = null)
+        bool lowCeiling = false, bool hole = false, NavigationSchedulingSettings? pacing = null,
+        int? concurrentQueries = null)
     {
-        var context = TrailblazerWorldContext.CreateOwned(settings: pacing == null
-            ? TrailblazerWorldContextSettings.Default : PlanarSchedulingTestSettings.Create(pacing));
+        var settings = PlanarSchedulingTestSettings.Create(pacing ?? NavigationSchedulingSettings.Default,
+            concurrentQueries: concurrentQueries);
+        var context = TrailblazerWorldContext.CreateOwned(settings: settings);
         var road = new GridConfiguration(Vector3d.Zero, new Vector3d(66, 0, 0));
         var far = new GridConfiguration(new Vector3d(100, 0, 0), new Vector3d(101, 0, 0));
         Assert.True(context.World.TryAddGrid(road, out _));

@@ -50,7 +50,8 @@ public sealed class NavigationMixedBatchTests
     [Fact]
     public void OverlappingBatches_ShouldKeepDistinctRoutesWhenTrimmedSlotsChangeAlgorithms()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
+        var settings = PlanarSchedulingTestSettings.Create(NavigationSchedulingSettings.Default, concurrentQueries: 8);
+        using var context = TrailblazerWorldContext.CreateOwned(settings: settings);
         var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 0, 8),
             layout: new GridLayout(GridStorageKind.Sparse));
         var cells = new VoxelIndex[10];

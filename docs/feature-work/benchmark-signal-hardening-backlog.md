@@ -24,23 +24,6 @@ correctness defects.
 
 Follow the [work order](feature-work-overview.md#active-coordination).
 
-<a id="trb-benchmark-087"></a>
-
-### TRB-Benchmark-087 - Size default slots for public acquisitions
-
-**High.** [#085](done/benchmark-signal-evidence.md#trb-benchmark-085---shared-search-ray-buffers)
-measured 27,361,408 B for two slots versus 56,666,848 B for eight.
-Production callers submit a single request per lane. Only internal
-batches currently admit larger prefixes. Compare two default slots
-against allocating extra workers only for explicit batch capacity.
-Keep eight snapshot leases and 128 readers per pool. Check concurrent
-Immediate, Scheduled, planar and spatial calls, cancellation, collection
-and publication, plus first and warm batches. Repeat [three consecutive
-worlds](done/benchmark-signal-evidence.md#search-buffer-timings) and
-overlapping replacement with GC events. The second creation rose from
-2.8 to 9.3 ms while the third fell from 18.7 to 4.3 ms. Decide whether to change
-the public default and document any impact on admission before shipping.
-
 <a id="trb-benchmark-086"></a>
 
 ### TRB-Benchmark-086 - Reduce baseline publication storage
@@ -100,6 +83,19 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-087"></a>
+
+### TRB-Benchmark-087 - Size default slots for public acquisitions
+
+**Resolved 2027-01-01 (high).** [Two default slots](done/benchmark-signal-evidence.md#trb-benchmark-087---default-search-capacity)
+save 29,305,440 B per world. Public callers can still overlap one A*
+and one Flow search across all dimensions. Keep eight snapshot checkouts,
+128 readers per pool and explicit wider batches. The slower second creation
+from [#085](#trb-benchmark-085) fell below 1 ms at the median in both
+replacement patterns. Collections still occurred on longer runs.
+Reopen if a public lane can admit multiple searches, batches become
+public or a representative replacement still exceeds the host budget.
 
 <a id="trb-benchmark-085"></a>
 

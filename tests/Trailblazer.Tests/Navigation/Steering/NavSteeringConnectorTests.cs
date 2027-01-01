@@ -149,6 +149,7 @@ public class NavSteeringConnectorTests
         {
             guide = GetTestGuide(steering)!.Value;
             guide.HasConnector.Should().BeTrue();
+            guide.TryResumeSpatialLeg().Should().BeFalse();
             Trailblazer.Tests.Pathing.Graph.NavigationAStarConnectorTests.PublishCost(context, 0, 3);
             guide.Status.Should().Be(NavigationGuideStatus.Success, "only the connector page changed");
             context.Pathing.ImmediateRayWorkspace.WorkMeter.Reset(query.Budget);

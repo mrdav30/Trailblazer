@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using FixedMathSharp;
-using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
@@ -14,6 +13,222 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public sealed class AStarReturnTests
 {
     private static readonly Vector3d Bay = new Vector3d(9, 0, 6) - Vector3d.Forward / 16;
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField)]
+    public void RequestingAReplacementReleasesThePreviousLease(NavigationAcquisitionMode mode, PathAlgorithm algorithm)
+    {
+        using var context = CreateBend(out var route);
+        var query = new PathQuery(route.Start, route.End, route.Agent, route.AreaPolicy, route.Traversal,
+            algorithm, route.Budget, false, arrivalRadius: route.ArrivalRadius);
+        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = query.Agent };
+        var steering = new RedirectedSteering(context) { BrakingPower = (Fixed64)65536 };
+        steering.ConfigureAcquisitionMode(mode);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, body, TraversalMedium.Solid);
+            for (int i = 0; i < 32 && body.Position.X == Fixed64.Two; i++)
+                StepWalker(context, steering, body);
+            var restart = body.Position.X;
+            Assert.Equal(Fixed64.Two + Fixed64.Quarter, restart);
+            Assert.Equal(1, Readers());
+
+            steering.RequestReplacement();
+            StepWalker(context, steering, body);
+            for (int i = 0; i < 32 && steering.IsAwaitingGuidance; i++)
+                StepWalker(context, steering, body);
+            Assert.False(steering.IsAwaitingGuidance);
+            Assert.Equal(restart, steering.CurrentQuery!.Value.Start.Position.X);
+            Assert.Equal(1, Readers());
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+        Assert.Equal(0, Readers());
+
+        int Readers() => context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount
+            + context.Pathing.NavigationFlowAdmissionGate.PayloadCache.ActiveLeaseCount;
+    }
+
+    [Fact]
+    public void BusySnapshotsCannotEraseProgressBeforeReadingTheEdit()
+    {
+        using var context = CreateBend(out var query);
+        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(context);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, body, TraversalMedium.Solid);
+            StepWalker(context, steering, body);
+            Assert.Equal(Fixed64.Two + Fixed64.Quarter, body.Position.X);
+            ChangeCost(context, 3, Fixed64.Two);
+            context.Simulate();
+            var snapshots = new NavigationWorldGraphLease?[context.Settings.MaxConcurrentSnapshotLeases];
+            try
+            {
+                for (int i = 0; i < snapshots.Length; i++)
+                    snapshots[i] = context.Pathing.TryAcquireNavigationGraph();
+                Assert.Equal(Vector3d.Zero, steering.Simulate(body, out _));
+                Assert.Equal(NavigationGuideStatus.CapacityExceeded, steering.LastAcquisitionStatus);
+            }
+            finally
+            {
+                foreach (var snapshot in snapshots)
+                    snapshot?.Dispose();
+            }
+            context.LateSimulate();
+            body.Velocity = Vector3d.Zero;
+            StepWalker(context, steering, body);
+            Assert.Equal(Fixed64.Two + Fixed64.Half, body.Position.X);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField)]
+    public void BlockingTheCorridorAllowsReturningToTheTurn(NavigationAcquisitionMode mode, PathAlgorithm algorithm)
+    {
+        using var context = CreateBend(out var route);
+        var query = new PathQuery(route.Start, route.End, route.Agent, route.AreaPolicy, route.Traversal,
+            algorithm, route.Budget, false, arrivalRadius: route.ArrivalRadius);
+        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(context) { WaypointTolerance = Fixed64.Zero, BrakingPower = (Fixed64)65536 };
+        steering.ConfigureAcquisitionMode(mode);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, body, TraversalMedium.Solid);
+            for (int i = 0; i < 32 && body.Position.X < Fixed64.Three + Fixed64.Quarter; i++)
+                StepWalker(context, steering, body);
+            Assert.Equal(Fixed64.Three + Fixed64.Quarter, body.Position.X);
+
+            // Close the east corridor and open a route north from the start.
+            var changes = new List<NavigationCellOverlayOperation>
+                { NavigationCellOverlayOperation.Suppress(new VoxelIndex(6, 1, 3)) };
+            var floor = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+            for (int z = 4; z <= 11; z++)
+                changes.Add(NavigationCellOverlayOperation.Set(new VoxelIndex(3, 1, z), floor));
+            for (int x = 4; x <= 8; x++)
+                changes.Add(NavigationCellOverlayOperation.Set(new VoxelIndex(x, 1, 11), floor));
+            var delta = new NavigationMapOverlayDelta("bend", cells: changes.ToArray());
+            Assert.True(context.Pathing.Admit(new NavigationOverlayCommitOperation(new PreparedNavigationOverlay(
+                new NavigationOverlayTransaction(new[] { delta })), 3, context.FrameCount + 1)));
+            for (int i = 0; i < 32 && body.Position.X > Fixed64.Two; i++)
+                StepWalker(context, steering, body);
+            Assert.Equal(new Vector3d(2, 0, 2), body.Position);
+            for (int i = 0; i < 128 && steering.ShouldMove; i++)
+                StepWalker(context, steering, body);
+            Assert.True(steering.IsAtDestination);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WaitingForFreshGuidancePreservesOnlyStationaryProgress(bool moved)
+    {
+        using var context = CreateBend(out var query);
+        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(context) { WaypointTolerance = Fixed64.Zero };
+        steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, body, TraversalMedium.Solid);
+            for (int i = 0; i < 32 && body.Position.X == Fixed64.Two; i++)
+                StepWalker(context, steering, body);
+            Assert.Equal(Fixed64.Two + Fixed64.Quarter, body.Position.X);
+            ChangeCost(context, 3, Fixed64.Two);
+            StepWalker(context, steering, body);
+            Assert.True(steering.IsAwaitingGuidance);
+
+            // Let a second publication invalidate the unclaimed result.
+            for (int i = 0; i < 8; i++)
+            {
+                context.Simulate();
+                context.LateSimulate();
+            }
+            ChangeCost(context, 4, Fixed64.Three);
+            if (moved)
+                body.Position += Vector3d.Right * Fixed64.Eighth;
+            var waiting = body.Position;
+            for (int i = 0; i < 32 && body.Position == waiting; i++)
+                StepWalker(context, steering, body);
+            Assert.Equal(moved ? -Fixed64.Quarter : Fixed64.Quarter, body.Position.X - waiting.X);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar, false)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar, false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar, true)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField, false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField, true)]
+    public void ReplacingTheGuideMidStrideKeepsForwardProgress(
+        NavigationAcquisitionMode mode, PathAlgorithm algorithm, bool regional)
+    {
+        foreach (var progress in new[] { Fixed64.Quarter, Fixed64.Half, Fixed64.One - Fixed64.Quarter })
+        {
+            using var context = CreateBend(out var route);
+            var query = new PathQuery(route.Start, route.End, route.Agent, route.AreaPolicy, route.Traversal,
+                algorithm, route.Budget, false, arrivalRadius: regional ? Fixed64.One : null);
+            var actor = new TestNavigator(context);
+            actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vector3d(2, 0, 2),
+                query.Agent, modules: NavigatorModules.Steering);
+            try
+            {
+                var steering = actor.Steering!;
+                steering.ConfigureAcquisitionMode(mode);
+                steering.BrakingPower = (Fixed64)65536;
+                if (regional)
+                    steering.WaypointTolerance = Fixed64.Zero;
+                actor.ApplyGuidedTrekRequest(query);
+                for (int i = 0; i < 32 && actor.Position.X < Fixed64.Two + progress; i++)
+                    Step();
+                Assert.Equal(Fixed64.Two + progress, actor.Position.X);
+
+                // Change a cost past the blind corner. The first corridor is still clear.
+                ChangeCost(context, 3, Fixed64.Two);
+                for (int i = 0; i < 128 && steering.ShouldMove; i++)
+                {
+                    var before = actor.Position;
+                    Step();
+                    if (before.X < (Fixed64)7)
+                        Assert.True(actor.Position.X >= before.X, $"Reversed from {before} to {actor.Position}");
+                }
+                Assert.True(steering.IsAtDestination);
+            }
+            finally
+            {
+                actor.Reset();
+            }
+
+            void Step()
+            {
+                context.Simulate();
+                actor.Simulate(Fixed64.Quarter);
+                actor.AcceptPosition(actor.RequestedFramePosition);
+                context.LateSimulate();
+            }
+        }
+    }
 
     [Theory]
     [InlineData(NavigationAcquisitionMode.Immediate, false)]
@@ -242,6 +457,8 @@ public sealed class AStarReturnTests
     {
         internal Vector3d? Origin { get; set; }
         internal int StuckChecks { get; private set; }
+
+        internal void RequestReplacement() => _shouldRequestPathThisFrame = true;
 
         protected override Vector3d FindTargetDirection(Vector3d position, out NavigationTransitionInstruction? pending) =>
             base.FindTargetDirection(Origin ?? position, out pending);
@@ -573,6 +790,26 @@ public sealed class AStarReturnTests
             }
             context.LateSimulate();
         }
+    }
+
+    private static void StepWalker(TrailblazerWorldContext context, NavSteering steering, MockSteerAgent body)
+    {
+        context.Simulate();
+        steering.Simulate(body, out _);
+        var step = steering.SuggestDisplacement(Fixed64.Quarter);
+        body.Position += step;
+        body.Velocity = step * context.InvDeltaTime;
+        context.LateSimulate();
+    }
+
+    private static void ChangeCost(TrailblazerWorldContext context, int sequence, Fixed64 cost)
+    {
+        var cell = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
+            cost, Fixed64.One, Fixed64.One);
+        var delta = new NavigationMapOverlayDelta("bend", cells: new[]
+            { NavigationCellOverlayOperation.Set(new VoxelIndex(9, 1, 10), cell) });
+        Assert.True(context.Pathing.Admit(new NavigationOverlayCommitOperation(new PreparedNavigationOverlay(
+            new NavigationOverlayTransaction(new[] { delta })), sequence, context.FrameCount + 1)));
     }
 
     internal static TrailblazerWorldContext CreateBend(out PathQuery query, bool toll = false,

@@ -7,6 +7,7 @@
 
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
+using Trailblazer.Navigation;
 
 namespace Trailblazer.Pathing;
 
@@ -63,6 +64,33 @@ internal class NavigationAStarPayload
     internal NavigationTransitionInstruction[] TransitionInstructions { get; }
 
     internal bool HasPath => GuidePoints.Length != 0;
+
+    // Spatial A* keys retain the exact submitted foot and resolved map.
+    // A planar embedding has no physical height, but a spatial step does.
+    internal bool CanResumeSpatialLeg()
+    {
+        var foot = Key.Query.Start.Position;
+        return CanResumeFirstLeg(Key.Start.MapId, foot.ToVector2d())
+            && GuidePoints[0].Position.Y == foot.Y && GuidePoints[1].Position.Y == foot.Y;
+    }
+
+    // Only the strict interior of one ordinary Solid sweep inherits its proof.
+    // Bends, seams and action anchors still require the usual exact acceptance.
+    internal bool CanResumeFirstLeg(string mapId, Vector2d accepted)
+    {
+        if (GuidePoints.Length < 2)
+            return false;
+        ref readonly var from = ref GuidePoints[0];
+        ref readonly var to = ref GuidePoints[1];
+        if (from.TransitionOrdinal != NavigationAStarGuidePoint.OrdinaryOrdinal
+            || to.TransitionOrdinal != NavigationAStarGuidePoint.OrdinaryOrdinal
+            || from.Medium != TraversalMedium.Solid || to.Medium != TraversalMedium.Solid
+            || from.Address.MapId != mapId || to.Address.MapId != mapId)
+            return false;
+        var start = from.Position.ToVector2d();
+        var end = to.Position.ToVector2d();
+        return MotionAcceptance.Classify(start, end, accepted) == NavigationStepOutcome.Clipped;
+    }
 
     internal Fixed64 Cost { get; }
 

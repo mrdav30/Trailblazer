@@ -46,6 +46,31 @@ public class NavSteeringAcquisitionTests
     }
 
     [Fact]
+    public void SpatialResumptionRequiresALevelSegmentAtTheSubmittedFoot()
+    {
+        using var context = CreateContext(PathAlgorithm.AStar, out var query);
+        var start = new NavigationCellAddress("acquisition", default);
+        var end = new NavigationCellAddress("acquisition", new VoxelIndex(1, 0, 0));
+        var foot = query.Start.Position + Vector3d.Forward * Fixed64.Quarter;
+        var key = new NavigationAStarPayloadKey(query.WithStartState(foot, TraversalMedium.Solid),
+            start, end, TraversalMedium.Solid, TraversalMedia.Solid);
+        Assert.False(default(NavigationGuideLease).TryResumeSpatialLeg());
+        Assert.True(CanResume(default, default));
+        Assert.False(CanResume(Fixed64.MinIncrement, default));
+        Assert.False(CanResume(default, Fixed64.MinIncrement));
+
+        bool CanResume(Fixed64 rise, Fixed64 step)
+        {
+            var from = query.Start.Position + Vector3d.Up * rise;
+            var to = from + Vector3d.Forward + Vector3d.Up * step;
+            var payload = new NavigationAStarPayload(key,
+                [new(start, from, TraversalMedium.Solid), new(end, to, TraversalMedium.Solid)],
+                [], Fixed64.One, new GraphDependencyStamp(query.AreaPolicy, [], []), null, NavigationSurfaceAStarStatus.Success);
+            return payload.CanResumeSpatialLeg();
+        }
+    }
+
+    [Fact]
     public void AStarHeading_ShouldAdvanceOneCoincidentWaypointPerCall()
     {
         using var context = CreateContext(PathAlgorithm.AStar, out PathQuery query);

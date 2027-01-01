@@ -107,14 +107,19 @@ internal sealed class NavigationAStarGuideLease
 
     // Validate both ends and retire the source under one lease lock. On any
     // miss the caller can still follow the original route from index zero.
-    internal bool TryResumePlanarLeg(long generation, string mapId, Vector2d accepted)
+    internal bool TryResumeFirstLeg(long generation, string? planarMapId, Vector2d accepted)
     {
         lock (_sync)
         {
-            if (!IsGenerationActiveUnderLock(generation) || _currentWaypointOrdinal != 0
-                || ValidateCurrentPayloadUnderLock(out var payload) != NavigationAStarQueryStatus.Success
-                || payload is not NavigationPlanarGuidePayload planar
-                || !planar.CanResumeFirstLeg(mapId, accepted))
+            if (!IsGenerationActiveUnderLock(generation) || _currentWaypointOrdinal != 0 || _connectorRequired
+                || ValidateCurrentPayloadUnderLock(out var payload) != NavigationAStarQueryStatus.Success)
+                return false;
+
+            // Spatial admission keys retain the foot. Planar steering supplies its accepted pose.
+            bool canResume = payload is NavigationPlanarGuidePayload
+                ? planarMapId != null && payload.CanResumeFirstLeg(planarMapId, accepted)
+                : planarMapId == null && payload.CanResumeSpatialLeg();
+            if (!canResume)
                 return false;
             _currentWaypointOrdinal = 1;
             return true;

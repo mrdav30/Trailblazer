@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-200`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-202`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -25,6 +25,37 @@ and host contracts ahead of local tooling for ties.
 No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-201 - Scheduled replacement keeps the old reader
+
+**Fixed 2027-01-01 (P2).** On `1f545aff` (Release, .NET 10), have a
+[`NavSteering` subclass](../../tests/Trailblazer.Tests/Navigation/Steering/AStarReturnTests.cs)
+set `_shouldRequestPathThisFrame` a quarter cell into a guided bend.
+Scheduled A* kept cancelling the new validation turn and was still
+waiting 64 frames later. Scheduled Flow arrived but left one reader
+after `StopMove()`. Both Immediate controls released their readers.
+
+[Steering](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
+now retires the previous lease before replacement admission. Reopen
+if a refresh cannot take its turn, owns two readers or leaves one
+after stopping.
+
+### TRB-Issue-200 - Spatial A* reversal after a live edit
+
+**Fixed 2027-01-01 (P2).** On `1f545aff` (Release, .NET 10), raise the
+cost beyond the [blind corner](../../tests/Trailblazer.Tests/Navigation/Steering/AStarReturnTests.cs)
+after ¼, ½ or ¾ cell of travel. Test Immediate and Scheduled with exact
+and radius-one goals at default and zero waypoint tolerance. At ¼ and ½,
+A* steered back to X = 2 before applying tolerance, reversing in 16 of
+24 trips. Spatial Flow sampled the new field without reversing.
+
+[Steering](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
+now shares [#198's first-leg check](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
+on a fresh lease at the same elevation. All 48 trips finished without
+reversing. Holding every graph snapshot for one frame at X = 2.25 now
+delays movement, then the walker reaches 2.5 instead of 2. Reopen if a
+second edit loses stationary progress or a closed corridor or moved
+origin bypasses a necessary return.
 
 ### TRB-Issue-198 - Planar reversal after a live edit
 

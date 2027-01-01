@@ -13,6 +13,9 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Checks the active path, refreshes line of sight and schedules the next path check.</content>
 public partial class NavSteering
 {
+    // Another edit can invalidate a replacement ticket while the walker waits.
+    private bool _interruptedLeg;
+
     /// <summary>
     /// Periodically called to initiate a pathfinding query based on the current position and destination.
     /// Note: This runs once on the next simulation after a guided trek request is applied.
@@ -32,6 +35,12 @@ public partial class NavSteering
         // before this virtual hook. Do not replace it through Immediate admission.
         if (HasNavigationConnector)
             return true;
+        // A subclass can request a replacement while the old lease is still current.
+        // Retire it before admission so it cannot consume a reader or cancel the new validation turn.
+        if (_shouldRequestPathThisFrame && HasNavigationGuidance)
+            ReleaseNavigationGuidance();
+        if (_interruptedLeg && origin != _currentQuery!.Value.Start.Position)
+            _interruptedLeg = false;
         if (_acquisitionMode == NavigationAcquisitionMode.Scheduled)
             return ValidateScheduledMovementPath(origin);
         if (_hasLineOfSightPath)
@@ -39,22 +48,16 @@ public partial class NavSteering
         if (_currentQuery!.Value.Algorithm == PathAlgorithm.FlowField)
             return ValidateGraphFlowMovementPath(origin);
 
-        if (_navigationGuideLease?.Status is NavigationGuideStatus.Stale
-            or NavigationGuideStatus.CapacityExceeded)
-            PreparePathRetry();
+        if (_navigationGuideLease?.Status is NavigationGuideStatus.Stale or NavigationGuideStatus.CapacityExceeded)
+            RetryInterruptedGuide(origin);
 
         if (!_shouldRequestPathThisFrame)
             return true;
 
         _shouldRequestPathThisFrame = false;
-        PathQuery currentQuery = _currentQuery!.Value;
-        PathQuery query = currentQuery.WithStartState(
-            origin,
-            currentQuery.Traversal.StartMedium);
-        _currentQuery = query;
+        PathQuery query = SetQueryOrigin(origin);
         if (TryHandleInitialGraphDirectTravel(query, origin))
             return true;
-        ReleaseNavigationGuidance();
         _pathCheckCooldown = PathRecheckCooldownFrames;
 
         NavigationGuideStatus status = ResolveContext().Guides.RequestGuide(
@@ -67,15 +70,46 @@ public partial class NavSteering
             if (status is NavigationGuideStatus.Stale
                 or NavigationGuideStatus.CapacityExceeded)
             {
-                PreparePathRetry();
+                PreparePathRetry(_interruptedLeg);
                 return true;
             }
 
             return false;
         }
 
-        _navigationGuideLease = lease!.Value;
+        AdoptAStarGuide(lease!.Value);
         return true;
+    }
+
+    private void RetryInterruptedGuide(Vector3d origin)
+    {
+        // Snapshot pressure can hide an edit. Remember only that the walker
+        // passed the source. The replacement lease must prove the whole leg.
+        PreparePathRetry(_navigationGuideLease?.CurrentStepIndex > 0);
+        if (_interruptedLeg)
+            SetQueryOrigin(origin);
+    }
+
+    // A deferred heading can record the accepted foot before admission gets a turn.
+    private PathQuery SetQueryOrigin(Vector3d origin)
+    {
+        PathQuery query = _currentQuery!.Value;
+        if (query.Start.Position != origin)
+        {
+            query = query.WithStartState(origin, query.Traversal.StartMedium);
+            _currentQuery = query;
+        }
+        return query;
+    }
+
+    private void AdoptAStarGuide(NavigationGuideLease guide)
+    {
+        if (_interruptedLeg)
+        {
+            _interruptedLeg = false;
+            guide.TryResumeSpatialLeg();
+        }
+        _navigationGuideLease = guide;
     }
 
     private bool ValidateGraphFlowMovementPath(Vector3d origin)
@@ -93,14 +127,9 @@ public partial class NavSteering
             return currentStatus == NavigationGuideStatus.Success;
 
         _shouldRequestPathThisFrame = false;
-        PathQuery currentQuery = _currentQuery!.Value;
-        PathQuery query = currentQuery.WithStartState(
-            origin,
-            currentQuery.Traversal.StartMedium);
-        _currentQuery = query;
+        PathQuery query = SetQueryOrigin(origin);
         if (TryHandleInitialGraphDirectTravel(query, origin))
             return true;
-        ReleaseNavigationGuidance();
         _pathCheckCooldown = PathRecheckCooldownFrames;
 
         NavigationGuideStatus status = ResolveContext().Guides.RequestFlowField(
@@ -144,7 +173,7 @@ public partial class NavSteering
         _hasLineOfSightPath = false;
         if (status != NavigationRayStatus.Stale)
             return false;
-        PreparePathRetry();
+        PreparePathRetry(_interruptedLeg);
         return true;
     }
 

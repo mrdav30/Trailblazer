@@ -24,6 +24,7 @@ public sealed partial class NavigationTopDownTests
             .Should().Be(NavigationGuideStatus.Success);
         using var independent = second;
 
+        guide.RouteLease.TryResumeSpatialLeg().Should().BeFalse();
         guide.RouteLease.TryResumePlanarLeg("plane", Vector2d.Zero).Should().BeFalse();
         guide.CurrentStepIndex.Should().Be(0);
         guide.RouteLease.TryResumePlanarLeg("plane", accepted).Should().BeTrue();

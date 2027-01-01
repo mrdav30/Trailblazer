@@ -127,7 +127,7 @@ public partial class NavSteering
         AcquisitionState state = _acquisitionState ??= new AcquisitionState();
         NavigationGuideStatus? current = _navigationGuideLease?.Status ?? _navigationFlowFieldLease?.Status;
         if (current is NavigationGuideStatus.Stale or NavigationGuideStatus.CapacityExceeded)
-            PreparePathRetry();
+            RetryInterruptedGuide(origin);
         if (!_shouldRequestPathThisFrame && state.Request == null)
             return true;
 
@@ -138,8 +138,7 @@ public partial class NavSteering
             MarkAcquisitionAttempt();
             if (state.Admission is { Owner: not null } waiting && waiting.GrantedFrame != ResolveContext().FrameCount)
                 return true;
-            PathQuery query = _currentQuery!.Value.WithStartState(origin, _currentQuery.Value.Traversal.StartMedium);
-            _currentQuery = query;
+            PathQuery query = SetQueryOrigin(origin);
             var attempt = new NavigationAdmissionAttempt(state.Admission);
             LastAcquisitionStatus = ResolveContext().Guides.Scheduler.Schedule(query, out state.Request,
                 !CanPathfind ? NavigationGuideRequestFlavor.NavigatorDirectOnly
@@ -183,7 +182,7 @@ public partial class NavSteering
             {
                 // The direct departure starts where visibility was proved, even
                 // when the host moved the actor while its ticket was pending.
-                _currentQuery = _currentQuery.Value.WithStartState(origin, _currentQuery.Value.Traversal.StartMedium);
+                SetQueryOrigin(origin);
                 AcceptDirectPath(completesRequest: true);
                 return true;
             }
@@ -270,7 +269,7 @@ public partial class NavSteering
     {
         // The caller has transferred/proved this lease and recorded its consumed adoption turn.
         CancelAcquisition();
-        _navigationGuideLease = lease;
+        AdoptAStarGuide(lease);
         if (lease.HasConnector)
         {
             AcquisitionState state = _acquisitionState ??= new AcquisitionState();
@@ -372,7 +371,7 @@ public partial class NavSteering
     private void DeferAStarHeading(NavigationGuideStatus status)
     {
         if (status != NavigationGuideStatus.LocalRecoveryRequired)
-            PreparePathRetry();
+            RetryInterruptedGuide(_sampleFoot);
         LastMovementStatus = LastAcquisitionStatus = status;
         (_acquisitionState ??= new AcquisitionState()).DeferAcquisition = true;
         MarkAcquisitionAttempt();

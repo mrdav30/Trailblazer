@@ -208,12 +208,20 @@ guide, support or permission, or holding a leg at zero speed. A `Stale` guide
 cannot advance even when the body accepted the target.
 
 Suppose a walker is halfway between two cells when a door closes farther
-along the route. Keep the order active. Once the replacement guide arrives,
-top-down and grounded side-view walkers can continue from that halfway
-point if it lies on the first ordinary Solid segment on the same map.
-This works with A* and Flow in both acquisition modes, even with lookahead
-disabled. A clipped step counts. A push off the requested step or movement
-while waiting can require a return to the first anchor.
+along the route. Keep the order active. If the replacement guide starts
+along the same corridor, the walker can keep going from inside its first
+ordinary Solid segment on the same map. This works in Immediate and
+Scheduled mode.
+
+- Top-down and grounded side-view walkers can do this with A* and Flow,
+  even with lookahead disabled. A clipped step counts.
+- Spatial A* requires a level segment at the accepted foot height. Steering
+  checks this before choosing a heading, even with zero waypoint tolerance.
+  Spatial Flow samples the new field at the accepted foot.
+
+If the new route turns behind the walker, returning to the first anchor
+can be the right move. A push off the segment or movement while waiting
+can also require a checked return.
 
 Imagine a cart leaving a corner when another cart nudges it sideways.
 If top-down lookahead proposed that move, the old waypoint stays current.
@@ -481,6 +489,12 @@ advancing or arriving. Old dependencies alone cannot prove a segment after
 gravity, platforms, or steering move the host. The ray certifies guidance, not
 the eventual combined local steering or physics trajectory; collision remains
 host owned.
+
+A `NavSteering` subclass can request a fresh route by setting
+`_shouldRequestPathThisFrame` during ordinary guided travel. Steering
+releases the previous lease before requesting its replacement in either
+mode. Let steering handle map edits automatically to preserve progress
+on a clear first segment.
 
 If an overridden hook changes the foot, graph, world or lease after Flow's first
 adoption sample, that heading waits without sampling again. The owned guide is

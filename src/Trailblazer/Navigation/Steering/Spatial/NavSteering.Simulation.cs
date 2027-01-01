@@ -610,11 +610,12 @@ public partial class NavSteering
         return true;
     }
 
-    private void PreparePathRetry()
+    private void PreparePathRetry(bool interrupted = false)
     {
         _targetDirection = Vector3d.Zero;
         _shouldRequestPathThisFrame = true;
         DisposeCurrentNavigationGuidance();
+        _interruptedLeg = interrupted;
     }
 
     private bool DeclareHardStuck()

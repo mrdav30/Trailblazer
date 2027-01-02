@@ -18,7 +18,7 @@ namespace Trailblazer.Navigation;
 /// Members and stations keep their input indices. The first reachable free station wins.
 /// A member who cannot take a free station may displace one earlier member to a free alternative.
 /// This bounded pass can leave feasible exchanges undiscovered. The host owns the resulting
-/// order, travel and physical occupancy. No place is reserved across batches.
+/// order, travel and physical occupancy. To hold places across batches, use <see cref="FormationReservations"/>.
 /// </remarks>
 public sealed partial class FormationPlacement
 {
@@ -33,6 +33,8 @@ public sealed partial class FormationPlacement
 
     private readonly TrailblazerWorldContext _context;
     private readonly (object Lifetime, ulong Reset, long Graph, long Spawn, uint Version, ulong Sequence) _snapshot;
+    private readonly FormationReservations? _reservations;
+    private readonly ulong _reservationVersion;
     private readonly FormationMember[] _members;
     private readonly NavigationCellAddress[]? _cells;
     private readonly NavigationEndpoint[]? _feet;
@@ -49,7 +51,8 @@ public sealed partial class FormationPlacement
     private int _occupied;
 
     private FormationPlacement(TrailblazerWorldContext context, ReadOnlySpan<FormationMember> members,
-        PathAlgorithm algorithm, NavigationWorkBudget budget, NavigationCellAddress[]? cells = null,
+        PathAlgorithm algorithm, NavigationWorkBudget budget, FormationReservations? reservations,
+        NavigationCellAddress[]? cells = null,
         NavigationEndpoint[]? feet = null)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
@@ -59,6 +62,12 @@ public sealed partial class FormationPlacement
             ChronicleGuard.ThrowIfArgument(member.Medium == TraversalMedium.Unknown || member.IsSpatial != (feet != null),
                 nameof(members), "All members must be initialized and match the placement dimension.");
 
+        if (reservations != null)
+        {
+            ChronicleGuard.ThrowIfArgument(!reservations.Matches(context), nameof(reservations));
+            _reservationVersion = reservations.Version;
+            _reservations = reservations;
+        }
         _context = context;
         _snapshot = Snapshot();
         _members = members.ToArray();
@@ -82,8 +91,14 @@ public sealed partial class FormationPlacement
             world.SpawnToken, world.Version, world.ChangeSequence);
     }
 
-    /// <summary>Gets the batch status. A changed publication, raw world or context invalidates the whole batch.</summary>
-    public NavigationGuideStatus Status => _context.IsDisposed || !_context.World.IsActive || !_snapshot.Equals(Snapshot())
+    // Reservations must stay fixed during an exchange. After success the caller
+    // can claim members one by one, rechecking each against the live table.
+    private bool ReservationsChanged => _status == NavigationGuideStatus.Pending
+        && _reservations != null && _reservationVersion != _reservations.Version;
+
+    /// <summary>World changes invalidate the batch. Changes to supplied reservations invalidate pending work.</summary>
+    public NavigationGuideStatus Status => _context.IsDisposed || !_context.World.IsActive
+        || !_snapshot.Equals(Snapshot()) || ReservationsChanged
         ? NavigationGuideStatus.Stale : _status;
 
     /// <summary>Gets station indices in member order. Null means no assignment in this pass.</summary>
@@ -182,11 +197,25 @@ public sealed partial class FormationPlacement
     private Vector3d AssignedPosition(int actor, int station) =>
         _feet != null ? _feet[station].Position : _centers![actor];
 
+    internal bool TryGetSpace(FormationReservations reservations, int memberIndex, out FormationFootprint space)
+    {
+        ChronicleGuard.ThrowIfArgumentOutOfRange(memberIndex < 0 || memberIndex >= _members.Length,
+            memberIndex, nameof(memberIndex));
+        space = default;
+        if (Status != NavigationGuideStatus.Success || !reservations.Matches(_context)
+            || (_reservations != null && reservations != _reservations)
+            || _assignments[memberIndex] is not int station)
+            return false;
+
+        space = _members[memberIndex].At(AssignedPosition(memberIndex, station));
+        return true;
+    }
+
     private bool Fits(int actor, in Vector3d position)
     {
-        ref readonly var candidate = ref _members[actor];
+        var candidate = _members[actor].At(position);
         if (_search == Search.Alternative
-            && candidate.Overlaps(position, _members[_member], AssignedPosition(actor, _occupied)))
+            && candidate.Overlaps(_members[_member].At(AssignedPosition(actor, _occupied))))
             return false;
 
         for (int i = 0; i < _member; i++)
@@ -195,7 +224,7 @@ public sealed partial class FormationPlacement
             if (i == actor || _assignments[i] is not int place || place == _station)
                 continue;
 
-            if (candidate.Overlaps(position, _members[i], AssignedPosition(i, place)))
+            if (candidate.Overlaps(_members[i].At(AssignedPosition(i, place))))
                 return false;
         }
         return true;

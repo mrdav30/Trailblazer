@@ -79,30 +79,5 @@ public readonly struct FormationMember
     internal NavigationAgentProfile SpatialProfile => new(new KinematicBodyShape(Radius, _height, _rootOffset),
         _step, _drop, _media, Capabilities);
 
-    internal bool Overlaps(in Vector3d position, in FormationMember other, in Vector3d otherPosition)
-    {
-        // Reject separated axes before the wide squared-distance check. Both
-        // the full coordinate gap and the sum of two nonnegative radii fit in ulong.
-        ulong reach = (ulong)Radius.m_rawValue + (ulong)other.Radius.m_rawValue;
-        if (Gap(position.X, otherPosition.X) > reach || Gap(position.Z, otherPosition.Z) > reach)
-            return false;
-
-        // A planar circle has zero height, so only equal planes can overlap.
-        if (position.Y != otherPosition.Y)
-        {
-            var lowerHeight = position.Y < otherPosition.Y ? _height : other._height;
-            if (Gap(position.Y, otherPosition.Y) >= (ulong)lowerHeight.m_rawValue)
-                return false;
-        }
-
-        // Distinct points matter even with zero radius. Allow exact tangency.
-        var center = position.ToVector2d();
-        var otherCenter = otherPosition.ToVector2d();
-        return center == otherCenter || Vector2d.CompareDistanceSquared(center, otherCenter,
-            new Vector2d(Radius, default), new Vector2d(-other.Radius, default)) < 0;
-    }
-
-    private static ulong Gap(Fixed64 a, Fixed64 b) => a < b
-        ? unchecked((ulong)(b.m_rawValue - a.m_rawValue))
-        : unchecked((ulong)(a.m_rawValue - b.m_rawValue));
+    internal FormationFootprint At(in Vector3d position) => new(position, Radius, _height);
 }

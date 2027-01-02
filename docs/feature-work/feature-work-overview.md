@@ -22,9 +22,9 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Next up is [F4, keeping stations through change](2026-12-24-deterministic-formation-placement-plan.md#f4--keep-assignments-valid-through-change).
-Placement now assigns distinct stations within one order. Check failed
-handoffs, competing orders, release and restore before relying on claims.
+Check [restored planar movement](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
+before [F5, verifying formation cost and adoption](2026-12-24-deterministic-formation-placement-plan.md#f5--verify-cost-parity-and-adoption).
+Squads can now hold stations across orders with a shared reservation table.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)
 remains on the [release path](../RELEASING.md#branch-validation-and-dependency-order).

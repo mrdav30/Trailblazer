@@ -19,17 +19,23 @@ public sealed partial class FormationPlacement
     /// Each check resolves the accepted center and checks an exact center-to-center route.
     /// Each operation uses the supplied budget. The final trek must still validate the approach
     /// from the current pose. The station occupies a circle on its published plane.
+    /// Supply the shared reservations to skip held space. Claim each result separately after success.
     /// </remarks>
     /// <exception cref="ArgumentException">The batch requires top-down centers and initialized cell addresses.</exception>
     public static FormationPlacement ForTopDown(TrailblazerWorldContext context,
         ReadOnlySpan<FormationMember> members, ReadOnlySpan<NavigationCellAddress> stations,
-        PathAlgorithm algorithm, NavigationWorkBudget budget)
+        PathAlgorithm algorithm, NavigationWorkBudget budget, FormationReservations? reservations = null)
     {
         foreach (var station in stations)
             ChronicleGuard.ThrowIfArgument(station.MapId == null, nameof(stations));
 
-        return new FormationPlacement(context, members, algorithm, budget, cells: stations.ToArray());
+        return new FormationPlacement(context, members, algorithm, budget, reservations, cells: stations.ToArray());
     }
+
+    // Charge the pair even when we can skip its search. A held station
+    // must not exhaust the route budget before we try a free one.
+    private bool IsReserved(in FormationMember actor, in Vector3d position) =>
+        _reservations != null && !_reservations.Fits(actor.At(position), out _);
 
     private NavigationGuideStatus CheckTopDown(in FormationMember actor, NavigationCellAddress end, out Vector3d position)
     {
@@ -46,6 +52,9 @@ public sealed partial class FormationPlacement
             position = new Vector3d(prism.Center.X, layer.EmbeddingY, prism.Center.Z);
         }
 
+        if (IsReserved(actor, position))
+            return NavigationGuideStatus.InvalidEnd;
+
         var status = _context.Pathing.ResolveTopDownEndpoint(actor.MapId!, actor.Center, actor.Radius,
             actor.Policy, actor.Medium, actor.Capabilities, _budget, out var start);
         if (status != NavigationGuideStatus.Success)
@@ -61,21 +70,25 @@ public sealed partial class FormationPlacement
     /// <remarks>
     /// Only an exact navigable anchor qualifies. A point elsewhere in the same cell is skipped.
     /// The station occupies the vertical column above the foot. Final travel remains a separate order.
+    /// Supply the shared reservations to skip held space. Claim each result separately after success.
     /// </remarks>
     /// <exception cref="ArgumentException">The batch requires spatial feet and strict endpoints.</exception>
     public static FormationPlacement ForSpatial(TrailblazerWorldContext context,
         ReadOnlySpan<FormationMember> members, ReadOnlySpan<NavigationEndpoint> stations,
-        PathAlgorithm algorithm, NavigationWorkBudget budget)
+        PathAlgorithm algorithm, NavigationWorkBudget budget, FormationReservations? reservations = null)
     {
         foreach (var station in stations)
             ChronicleGuard.ThrowIfArgument(station.Resolution != EndpointResolutionPolicy.Strict, nameof(stations));
 
-        return new FormationPlacement(context, members, algorithm, budget, feet: stations.ToArray());
+        return new FormationPlacement(context, members, algorithm, budget, reservations, feet: stations.ToArray());
     }
 
     private NavigationGuideStatus CheckSpatial(in FormationMember actor, NavigationEndpoint station, out Vector3d position)
     {
         position = station.Position;
+        if (IsReserved(actor, position))
+            return NavigationGuideStatus.InvalidEnd;
+
         // Strict selects the containing cell. Requiring zero resolution distance
         // also makes its guide anchor coincide with the host's direct target.
         var end = new NavigationEndpoint(station.Position, station.MapId, EndpointResolutionPolicy.NearestNavigable,

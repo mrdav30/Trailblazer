@@ -25,7 +25,8 @@ or group movement. Top-down sessions start with zero weights. Assign
 `GroupBehaviorWeights.Default` to use the spatial mix.
 
 For exclusive destinations, [assign distinct stations](../guides/NavSteering.md#choose-distinct-stations)
-with `FormationPlacement` before issuing the final orders.
+with `FormationPlacement` before issuing the final orders. Share
+`FormationReservations` to [hold places across orders](../guides/NavSteering.md#hold-stations-across-orders).
 
 [Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
 through `PlanarMovement.Simulate` or `SpatialMovement.Simulate`. Use

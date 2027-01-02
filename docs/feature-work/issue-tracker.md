@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-203`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-204`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,21 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-203 - A restored top-down walker backs up on a straight leg
+
+**P2, confirmed 2027-01-01.** On `6f514c57` and F4 (Windows x64,
+Release, .NET 10), save one [aisle worker](../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationAisle.cs)
+walking from X = 5 to 12 with quarter-unit steps. Use no formation or
+group. After accepting X = 6.25, populate a matching shell in a fresh
+published world. The uninterrupted next step reaches 6.5. Immediate
+returns to 6 then 6.25. Scheduled waits at 6.25 then makes the same
+reversal. A* and Flow matched with JSON and MemoryPack.
+
+Check [restored intent](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Session.cs)
+against [#198](#trb-issue-198---planar-reversal-after-a-live-edit). Prove
+the fresh first leg before skipping a source. Compare side-view and
+spatial, bends, actions and displaced starts. Preserve each lease's
+own progress. A wait to reacquire at an exact center is expected.
 
 ## Resolved Issues
 

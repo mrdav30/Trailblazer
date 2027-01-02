@@ -386,6 +386,70 @@ Use the same `Advance` loop and pass each assigned endpoint as the end
 of that worker's usual `PathQuery`. See [how placement chooses a station](NavSteering.md#choose-distinct-stations)
 for limits and retries.
 
+### Reserve a worker's place
+
+For competing orders, create one table for the mine. Seven workers can
+hold posts while one proposes a replacement.
+
+```csharp
+var posts = new FormationReservations(context, capacity: 8);
+```
+
+Pass `posts` as the last argument to the placement factory. Keep a
+`FormationReservation` with each worker's order.
+
+This top-down excerpt replaces the dispatch step above. Call it once per
+member after placement succeeds. The host supplies `held`, a handle array
+indexed by worker. Set `replacing` when the worker already has a trek,
+including one waiting for guidance. Use a **separate** proposed handle so
+a refusal keeps the previous one intact.
+
+```csharp
+bool TrySend(int i, bool replacing)
+{
+    if (placement.Assignments[i] is not int station ||
+        !posts.TryReserve(placement, i, out var proposed))
+        return false;
+
+    NavigationGuideStatus result;
+    try
+    {
+        result = crew[i].ApplyGuidedTrekRequest(
+            stations[station], policy, PathAlgorithm.FlowField, budget);
+    }
+    catch
+    {
+        proposed.Dispose();
+        throw;
+    }
+
+    if (result is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
+    {
+        // A first order can retry a temporary shortage on its own.
+        if (!replacing)
+            crew[i].CancelGuidance();
+        proposed.Dispose();
+        return false;
+    }
+
+    held[i].Dispose();
+    held[i] = proposed;
+    return true;
+}
+```
+
+A true result means the worker accepted the order. A Scheduled search
+can still fail. Spatial workers also search after submission in Immediate
+mode. Check `IsActive` before dispatching a spatial Navigator. Build the
+query from the current foot and release the proposal if validation throws.
+After acceptance, a later failure cannot restore the old guide. Decide
+whether to keep the station and retry, cancel guidance and release
+the place, or issue a different order.
+
+A worker may still be standing on a released post. Confirm it is clear
+before serving the next waiter. See [reservation lifetime](NavSteering.md#hold-stations-across-orders)
+and [route replacement](NavSteering.md#replace-a-route).
+
 ## Top-down Navigator2D
 
 `Navigator2D` follows an A* or Flow route for a circle on published top-down

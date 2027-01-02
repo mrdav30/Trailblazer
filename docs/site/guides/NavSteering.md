@@ -961,11 +961,42 @@ The batch copies both inputs. Keep the same index mapping in host code.
   after resolving the cause. If members move or change profile during
   the pass, discard their old batch.
 
-An assignment belongs to this batch. It creates no physical obstacle,
-cross-order reservation or saved record. Keep ownership in host code.
-The same index works with standalone steering and either Navigator.
-The final trek checks current conditions again, including the approach
-from a top-down position between centers.
+Use the station index with standalone steering or either Navigator.
+The final trek checks the approach from the current pose. For a single
+batch with no competing orders, that may be all you need.
+
+### Hold stations across orders
+
+If two squads use the same mine, give them **one** `FormationReservations`
+table in that world. Separate tables make independent decisions. Size it
+for the most simultaneous claims, including any replacements you want to
+hold before retiring the old orders. A claim covers the worker's physical
+footprint at the station, even across map IDs or dimensions. It leaves
+routes through that space open. Physics and actual vacancy remain host
+decisions.
+
+1. Pass the table as the last argument to `ForTopDown` or `ForSpatial`.
+   Held places count against the pair limit but skip the route search.
+   If a claim changes during a pending pass, restart on `Stale`.
+2. On success, [claim each assigned place](Navigator.md#reserve-a-workers-place)
+   in command order. A completed batch stays readable as claims change.
+   `TryReserve` checks the current space and capacity again. If another
+   squad got there first, keep the worker waiting and plan again from its
+   accepted pose. Discard cancelled orders and their completed batches.
+3. Keep the handle through group changes and arrival. Release it with
+   `Dispose()` when the order ends or the worker leaves. Copies refer to
+   one claim. Releasing an old copy cannot evict a new owner. Resetting
+   or closing the world ends every claim.
+4. When the host confirms a vacancy, pass the remaining waiters in stable
+   priority order and just that station. Skip cancelled orders. The first
+   reachable worker wins, regardless of actor registration order.
+
+`IsHeld` tells you whether your handle still holds the space. It cannot tell whether a route remains
+legal. After a map edit, displacement or permission change, recheck travel
+from the accepted pose. For the same body and post, keep the handle and
+check the route without filtering out your own claim. Reassign if the
+footprint or station changes. [Save the order and rebuild its claim](Serialization.md#formation-orders)
+after loading.
 
 ### Keep the group current
 

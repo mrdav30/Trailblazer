@@ -190,27 +190,41 @@ additional trek overload is needed.
 
 ## F4 — Keep assignments valid through change
 
-Start from F3's batch-local indices. A successful pass currently
-creates no claim against a competing order. Test the proposed lifetime
-before committing the contract. Hold a place through arrival while
-the order owns it. Release on explicit departure, successful
-replacement or teardown. Define whether leaving a movement
-group ends the order. A reservation must not act as a physical obstacle.
+**Implemented on 2027-01-01.** Share [one bounded table](../site/guides/NavSteering.md#hold-stations-across-orders)
+between competing orders. Claims follow the host order through travel,
+leaving a group and arrival. They never grant clearance or block a route.
+The host releases on departure, replacement, cancellation or teardown.
 
-- With three waiting workers, free one station. Admit one eligible waiter
-  in a documented order, once the place is physically usable. Repeat with
-  reversed registration, cancellation, a stale release and two competing
-  squads. Scope claims to the correct world and physical space.
-- Preserve the prior order, lease and claims on refusal. Distinguish
-  refusal at submission from a later Scheduled failure after the shared
-  route has retired. Check how the host can continue or recover in both
-  modes without promising an atomic swap.
-  Recheck a changed map, lost permission, displaced actor or invalidated
-  route. Never reuse a proof for another body or silently advance an action.
-- Checkpoint while approaching, waiting and occupying a place. Decide
-  which intent and ownership must persist. Rebuild transient evidence in
-  stable order. Match uninterrupted assignment, release and arrival traces.
-  Validate before mutation and document any record change.
+- [Vacancies and competition](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationReservationTests.cs).
+  Check the current footprint before searching a held place and again
+  at handoff. A change during a pending pass invalidates it. Two finished
+  passes can compete safely. The first claim in host command order wins.
+  Three waiters, reversed registration, cancellation, stale release and
+  republishing the same space under a different map ID and dimension
+  all preserve ownership. A world reset ends the table's lifetime.
+- [Route handoff](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationHandoffTests.cs).
+  A refused submission keeps the old order. A closed gate can refuse a
+  top-down Immediate trek synchronously. Spatial in both modes and
+  Scheduled top-down can lose the old route before learning of the cut.
+  Reissue from the accepted pose. Keep or release claims explicitly.
+- [Checkpoint](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationCheckpointTests.cs).
+  Stage saved orders in a fresh world before admitting waiters. Conflicting
+  claims reject the staged restore. JSON and standard MemoryPack keep
+  assignment, departure and handoff order. The approaching worker took
+  one extra frame to reacquire at a center. No record schema changed.
+  Address the separate [quarter-step reversal](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
+  before F5.
+
+On Windows x64 .NET 10 Release, four launches per variant compared
+64 top-down workers on an open 8 × 8 starting block with 64 distinct
+places ten units east. Against `6f514c57`, batch setup went from
+11,064 to 11,080 B for the table reference and change counter.
+A reusable 64-place table and handle array used 4,712 B together.
+Claiming and releasing all places added no warm allocation over the
+searches (70,144 B A*, 68,096 B Flow). These short runs establish
+storage costs. F5 should vary table capacity and occupancy independently,
+including a late vacancy and mostly empty tables, before choosing an
+index over the bounded scan.
 
 ## F5 — Verify cost, parity and adoption
 

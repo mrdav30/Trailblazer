@@ -487,6 +487,21 @@ Tickets, leases, cursors, connector proofs and pending actions are transient.
 Save any host-side action effects separately and only complete a newly delivered
 instruction.
 
+## Formation orders
+
+Save the worker ID, command sequence, order phase, assigned station or
+queue position with the host order at a completed frame. Keep the exact
+station definition or its stable key. Navigator and world records omit
+placement batches and [reservation handles](NavSteering.md#hold-stations-across-orders).
+
+Restore the actors and published maps in a fresh context. Rebuild a shared
+table in command order. Check each holder against **its saved station**
+from its restored pose with current permissions. Claim that place before
+serving waiters. Running assignment again over the whole crew could swap
+two workers. If a saved place conflicts or cannot be proved, reject the
+staged load or resolve the order explicitly before replacing the live world.
+Active treks reacquire guidance and may resume on a different frame.
+
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 8 for

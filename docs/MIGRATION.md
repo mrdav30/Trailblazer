@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Rebuild early formation placement callers
+
+If you built against the earlier development version of
+`FormationPlacement.ForTopDown` or `ForSpatial`, rebuild the caller.
+Both factories now accept an optional final `FormationReservations`
+argument. Existing calls can omit it for batch-only assignment. To
+[hold stations across orders](site/guides/NavSteering.md#hold-stations-across-orders),
+share one table and claim the assigned places explicitly. Existing
+Navigator saves need no conversion.
+
 ### Check spatial footing at the Move limit
 
 `NavMotor.IsOnSlope(angle)` now stops at the same walkable cutoff as

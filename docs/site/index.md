@@ -66,7 +66,8 @@ face the direction a body actually moved after a collision. On a route,
 [turn before moving](guides/NavTurning.md#turn-before-moving) at each corner.
 
 For a squad, [travel together and assign separate posts](guides/Navigator.md#assign-seven-stations-to-ten-workers)
-with optional <xref:Trailblazer.Navigation.FormationPlacement>.
+with <xref:Trailblazer.Navigation.FormationPlacement>. Competing squads
+can share <xref:Trailblazer.Navigation.FormationReservations> to hold those posts.
 
 ## Package family
 

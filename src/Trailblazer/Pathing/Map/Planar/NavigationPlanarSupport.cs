@@ -13,6 +13,7 @@ using SwiftCollections.Utility;
 
 namespace Trailblazer.Pathing;
 
+/// <summary>Identifies a supporting voxel and its oriented surface segment in the side-view plane.</summary>
 internal readonly struct NavigationPlanarSupport : IEquatable<NavigationPlanarSupport>
 {
     internal NavigationPlanarSupport(VoxelIndex index, Vector2d left, Vector2d right, Vector2d normal)

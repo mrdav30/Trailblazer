@@ -7,6 +7,7 @@
 
 namespace Trailblazer.Pathing;
 
+/// <summary>Provides the scheduler with the planar query, side-view profile and resulting guide.</summary>
 internal interface INavigationPlanarGuideRequest
 {
     NavigationPlanarRouteRequest PlanarQuery { get; set; }

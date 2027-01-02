@@ -479,7 +479,7 @@ the total candidate count per algorithm. Frame pairs give A* then Flow.
 
 Exact orders can take a [direct leg](../../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.cs#L88).
 Ranged orders use graph guidance and [collect candidate goals](../../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs#L358).
-The [scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs#L344)
+The [scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs#L344)
 keeps them outside spatial Flow's admission-proof reuse and continuation.
 At 32 candidates per frame, 2,304 checks alone require 72 frames.
 
@@ -529,7 +529,7 @@ for the second. Close (6, 5) locally or on the distant map.
 
 Ranged spatial queries preserve the raw GridWorld stamp. Independently,
 [A*](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
-and [Flow](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+and [Flow](../../../src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWork.cs)
 require the exact graph version for any nonempty regional goal set.
 The unrelated overlay changed that version.
 Keeping the raw check and using recorded dependencies for fully covered
@@ -642,7 +642,7 @@ The first answer arrived on frame one throughout this comparison.
 | Top-down Flow | 240 / 10 | 3,744 / 117 | 1,560 / 49 |
 | Side-view Flow | 240 / 10 | 4,608 / 144 | 1,920 / 60 |
 
-[Planar Flow](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+[Planar Flow](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.Planar.cs)
 repeated admission against routes starting elsewhere. Eight origins
 gave 64 + 56 + … + 8 = 288 admissions at 13 or 16 checks each.
 One origin needed 64. Reversing or grouping the eight starts did not
@@ -1312,7 +1312,7 @@ ticket and lease counts. Check cost 11 on every take. Compare the
 whole wave from submission through the final late step and disposal.
 
 Count separately from timing. Each warm reader, including the leader,
-made one shared checkout and created one guide. [Checkout](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L419)
+made one shared checkout and created one guide. [Checkout](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.EndpointProofs.cs#L79)
 walked the same stamp three times and [guide creation](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L166)
 twice. Each operation now walks it once when the immutable graph stays
 identical. Both still read the live graph at every validation point.
@@ -1615,7 +1615,7 @@ each search built and sorted private arrays before sharing. A 237-node
 array and its lookup cost 18,064 B. On 157 matches those arrays went
 straight to garbage collection.
 
-[Flow](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+[Flow](../../../src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWork.cs)
 checks the most recent entry if the field has at most 256 nodes.
 When the lengths agree it compares each emitted node. For an exact
 match, both [sorts](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowPayloadSortWork.cs)
@@ -1853,7 +1853,7 @@ p95 from 55.82 to 25.23 ms and p99 from 72.82 to 51.46 ms. Allocation
 counts matched frame by frame (1,253,376 B total). An individual
 256-edge slice can still contain many first visits to expensive cells.
 
-**Storage and controls.** Only the [hash index](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWorkspace.cs)
+**Storage and controls.** Only the [hash index](../../../src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWorkspace.cs)
 needs spare buckets. Packing records by insertion order saved 1,441,408 B
 of setup across eight default lanes, including the four-way tables
 with 4,096 entries each. In an offline replay, one slot per bucket
@@ -2660,7 +2660,7 @@ changes CPU work without changing scheduler allowances.
 **Other callers.** [Planar A* and Flow](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarRouteWork.cs)
 already write centers or side-view support points and resolve actions by
 ordinal. Spatial Flow shares the native-row check for incoming edges.
-Its [sample resolver](../../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeResolver.cs)
+Its [sample resolver](../../../src/Trailblazer/Pathing/Search/Flow/Sampling/NavigationSelectedEdgeResolver.cs)
 retains geometry within one guide binding. A* needs the crossing once.
 
 ### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
@@ -2893,7 +2893,7 @@ frame one at 32 Hz.
 
 **Why only two operations?** One continuation can spend a whole
 allowance. When the next attempt advances neither phase nor counts, the
-[scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+[scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
 yields. A disposable trace of `LastFrameRemaining` after each frame
 classified all 9,669 two-operation frames at defaults. Edges alone ran
 out in 9,247, nodes alone in 403 and both in 19. Across all frames the
@@ -3320,7 +3320,7 @@ An acceleration allowance of 1 still has to constrain the reversal.
 Using the smaller of the two limits would change motion, especially
 with vertical input or a deflected previous step.
 
-[SpatialMotion](../../../src/Trailblazer/Navigation/SpatialMotion.cs)
+[SpatialMotion](../../../src/Trailblazer/Navigation/Motion/SpatialMotion.cs)
 checks the exact squared length before scaling, certifies a ceiling
 for the divisor and checks the rounded step again. FixedMathSharp
 asks the JIT to inline `GetMagnitudeSquaredWords` into the shared
@@ -5186,7 +5186,7 @@ view check.
   smoke still required the old arrival flag. The existing A*/Flow
   terminal-event tests require zero arrival callbacks after invalid
   endpoints.
-  [Steering failure path](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+  [Steering failure path](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Frame.cs)
   and [terminal-event tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs).
 - **Correction.** Assert `InvalidEnd` and the exact callback sequence for
   both the already-ready agent and the still-pending agent. Verify that the

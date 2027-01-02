@@ -91,7 +91,7 @@ per frame. Suppress cell 18 before frame three. Both planar modes walked
 from ½ back to zero to accept the new guide's first anchor. Editing one
 frame later at X = 1 avoided the reversal.
 
-[Steering](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Guidance.cs)
+[Steering](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Acquisition.cs)
 can now resume inside a fresh same-map Solid segment. The [lease](../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarGuideLease.cs)
 checks the first leg and advances only its own source cursor. Reopen if
 [accepted progress](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.AcceptedMotion.cs)

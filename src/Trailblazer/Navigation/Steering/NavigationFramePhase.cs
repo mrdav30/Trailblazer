@@ -7,6 +7,7 @@
 
 namespace Trailblazer.Navigation.Steering;
 
+/// <summary>Validates and resolves the frame offset for periodic navigation checks.</summary>
 internal static class NavigationFramePhase
 {
     internal static void ValidateConfiguration(int intervalFrames, int? phase)

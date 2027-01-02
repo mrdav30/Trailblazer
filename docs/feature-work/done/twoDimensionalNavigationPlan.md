@@ -2688,9 +2688,10 @@ maintained regressions now cover these behaviors.
 Phase validation, the planar frame-slice debit, ordinary-neighbor checks,
 transition-page lookup, and scheduler leader handoff use their shared
 owners. Failed submission at sequence exhaustion exposes no unlinked ticket.
-Native controller and motion types live in `Navigation/Navigator/Planar`.
-Planar proofs, routes, and guides live in `Pathing/Search/TopDown`, with
-planar map contracts in `Pathing/Map/Planar`. Namespaces stay stable.
+Native controllers live in `Navigation/Navigator/Planar` and standalone
+motion in `Navigation/Motion`. Shared planar routes live in
+`Pathing/Search/Planar` alongside the `TopDown` and `SideView` directories.
+Planar map contracts remain in `Pathing/Map/Planar`. Namespaces stay stable.
 
 The volume workspace refreshes its exclusion set once per immutable
 publication, bounded by the admitted map count. It allocates exclusion storage

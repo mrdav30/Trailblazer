@@ -25,21 +25,28 @@ usually shows the sequence. Open a companion such as `.Validation` or
   [endpoint admission](src/Trailblazer/Pathing/Search/Admission). Compare
   [A*](src/Trailblazer/Pathing/Search/AStar) and
   [Flow](src/Trailblazer/Pathing/Search/Flow). For planar routes, follow
-  [top-down](src/Trailblazer/Pathing/Search/TopDown) or
-  [side-view](src/Trailblazer/Pathing/Search/SideView) from the corresponding
-  `TrailblazerGuideService` partial.
+  [top-down](src/Trailblazer/Pathing/Search/Planar/TopDown) or
+  [side-view](src/Trailblazer/Pathing/Search/Planar/SideView) from the corresponding
+  [guide service](src/Trailblazer/Pathing/Search/Guide) partial.
+- **Agents bunch up.** Check [movement groups](src/Trailblazer/Navigation/MovementGroups)
+  for how agents travel together. For distinct destinations, check
+  [formation placement](src/Trailblazer/Navigation/Formation) and the host's
+  reservations. Joining a group alone does not reserve a place.
 - **The route is right but motion is wrong.** Compare the
   [spatial motor](src/Trailblazer/Navigation/Motor/Spatial/NavMotor.cs) and
   [planar motor](src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs) in
   [standalone tests](tests/Trailblazer.Tests/Navigation/Motor/Core). Matching
   [locomotion modules](src/Trailblazer/Navigation/Motor/Locomotion) live
-  together by behavior.
+  together by behavior. To see steering and a motor work together without a
+  Navigator, start at [PlanarMovement](src/Trailblazer/Navigation/Motion/PlanarMovement.cs)
+  or [SpatialMovement](src/Trailblazer/Navigation/Motion/SpatialMovement.cs).
 - **The actor follows the wrong waypoint.** Start with
-  [`NavSteering.Simulate`](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+  [`NavSteering.Simulate`](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Frame.cs)
   in 3D or
   [`NavSteering2D.Simulate`](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Frame.cs)
-  for standalone 2D. Both planar hosts share
-  [route stepping](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs).
+  for standalone 2D. Compare [spatial](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Steps.cs)
+  and [planar](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs)
+  waypoint progress in the matching `.Steps` files.
   Compare the proposal with the motion the host accepted. For an integrated
   actor, trace [Navigator](src/Trailblazer/Navigation/Navigator/Spatial) or
   [Navigator2D](src/Trailblazer/Navigation/Navigator/Planar) through accepted
@@ -74,7 +81,7 @@ the first agent's work?
    [endpoint resolution](src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs).
    Even a warm request must establish that this agent's start is valid.
 3. A current field covering that start can skip
-   [reverse integration](src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs).
+   [reverse integration](src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWork.cs).
    On a cache miss, the search works back from the destination. Follow
    `PublishReadyPrefix` and `TakeResult` back to the guide service.
 4. The
@@ -82,7 +89,25 @@ the first agent's work?
    creates a separate
    [lease](src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldLease.cs) for
    each successful request. The caller disposes it. Sharing the field never
-   shares the agent's cursor.
+   shares the agent's cursor. For a wrong turn on a valid field, follow
+   [sampling](src/Trailblazer/Pathing/Search/Flow/Sampling) from the lease.
+
+### Trace a Scheduled request
+
+1. [`context.Guides.Schedule`](src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.cs)
+   returns a ticket when it accepts a spatial request. Keep that ticket while
+   the request is pending. Resubmitting would enqueue another order.
+2. [`context.Simulate()`](src/Trailblazer/Runtime/TrailblazerWorldContext.cs)
+   calls `AdvanceScheduled` after graph maintenance. Start at
+   [`NavigationGuideScheduler.Advance`](src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
+   to see which requests can run this frame. Follow `.Admission` for waiting
+   steering sessions, `.Flow` for the limits on sharing work and `.Planar` for
+   top-down and side-view requests.
+3. Inspect [`Status`](src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideRequest.cs)
+   after each step. For spatial Flow, call `TryTakeFlowField` on success.
+   Transfer rechecks the field and can change the status to `Stale`. Use and
+   dispose the lease only if the call returns true. Dispose the ticket even
+   when cancelling before transfer.
 
 Check
 [endpoint tests](tests/Trailblazer.Tests/Pathing/Graph/NavigationEndpointResolutionTests.cs)

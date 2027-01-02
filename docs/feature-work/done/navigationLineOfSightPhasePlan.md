@@ -162,7 +162,7 @@ Phase 0 records any minimal adjustment alongside the approved API.
 | Area | Files / responsibility |
 | --- | --- |
 | Configuration and due-state | `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.cs`; keep the small policy here, with a separate file only if a new value type or cohesive partial is justified. |
-| Shared periodic gate | `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs`; distinguish periodic timing from existing admission/retry paths. |
+| Shared periodic gate | `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Frame.cs`; distinguish periodic timing from existing admission/retry paths. |
 | Profile and query lifecycle | `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.ProfileReplacement.cs`, `NavSteering.Requests.cs`, and the existing Navigator transition/reset boundaries as needed. |
 | Records and staged load | `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Serialization.cs`, `src/Trailblazer/Navigation/Navigator/Navigator.Serialization.cs`; explicit field validation and schema decision. |
 | Behavioral acceptance | New `tests/Trailblazer.Tests/Navigation/Steering/NavSteeringLineOfSightPhase.Tests.cs`; extend existing Navigator, serialization, profile-replacement and transition tests rather than duplicating their fixtures. |

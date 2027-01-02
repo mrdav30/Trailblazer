@@ -88,7 +88,7 @@ module or physics adapter. Keep direct path queries independently usable.
 | Mode | Starting behavior | What to bring across |
 | --- | --- | --- |
 | Spatial A* | [Accepting a shortcut](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | [R3](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint) checks the current or next ordinary segment before advancing on accepted progress. |
-| Spatial Flow | A [covered field](../../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Recover on the active field in one attempt. Release on a shortcut. |
+| Spatial Flow | A [covered field](../../../src/Trailblazer/Pathing/Search/Flow/Sampling/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Recover on the active field in one attempt. Release on a shortcut. |
 | Top-down | [Opt-in Solid lookahead](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) previews one ordinary leg from the exact center with no connector. | After deflection, retry the same-map leg using fresh circle sweeps. |
 | Side-view | [Ordered stages](../../site/guides/Pathing.md#immediate-side-view-guides) preserve support, lift, crossing and descent. | Recover only at a compatible stage with proved support, capsule clearance and direction. |
 
@@ -211,7 +211,7 @@ leg can leave little between the previous bend and the blocked goal.
 For Flow, call `TrySample` once with the normal sample budget. At the
 original gate it succeeded for 11 of 65 Immediate and 13 of 61 Scheduled
 returns. In all 102 refusals the sample rebased to another cell, then
-needed another local recovery in the same call. [The sampler](../../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.cs)
+needed another local recovery in the same call. [The sampler](../../../src/Trailblazer/Pathing/Search/Flow/Sampling/NavigationSelectedEdgeProgressWork.cs)
 bounds that work and returned `LocalRecoveryRequired`. In 37 of those
 cases the new checkout succeeded on the **same payload object**.
 [R4](#one-flow-recovery-attempt) compares fresh entry with the old
@@ -560,7 +560,7 @@ has its own check within one body radius of the proved origin.
 Exercise both a failed visibility recheck and a refused straight stride
 after any dodge retry. Resume only from the accepted pose with current
 evidence. A dormant connector must not consume
-[validation turns](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.Validation.cs)
+[validation turns](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.Validation.cs)
 or bypass reproof later. Account for slots, pins and proof bytes. Define
 a deterministic release rule under pressure, including before replacement
 work, and prove a waiting unrelated caller can progress.

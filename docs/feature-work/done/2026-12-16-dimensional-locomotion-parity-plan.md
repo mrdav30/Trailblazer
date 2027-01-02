@@ -255,7 +255,7 @@ from takeoff through landing.
   until landing, water, flight, climbing or another accepted launch.
   Keep Platform installed to preserve drift through retuning. Replacement,
   disablement or a velocity override clears it.
-- Both dimensions use [MotionAcceptance](../../../src/Trailblazer/Navigation/Motor/Locomotion/MotionAcceptance.cs)
+- Both dimensions use [MotionAcceptance](../../../src/Trailblazer/Navigation/Motion/MotionAcceptance.cs)
   to scale independent velocity contributions on clipped axes. Spatial
   riders also inherit speed on a walk off the edge and can take accepted
   vertical lift into the first airborne step. Side-view transfers X on

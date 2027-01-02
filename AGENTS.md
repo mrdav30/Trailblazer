@@ -84,13 +84,22 @@ follow a request from admission to a disposable lease.
   published dependencies.
   [Search/Dependencies](src/Trailblazer/Pathing/Search/Dependencies) collects
   the evidence used to validate retained work.
-- Start spatial A* and Flow endpoint changes in
-  [Search/Admission](src/Trailblazer/Pathing/Search/Admission). The guide
-  service and scheduler live in
-  [Search/Guide](src/Trailblazer/Pathing/Search/Guide). Check
-  [TopDown](src/Trailblazer/Pathing/Search/TopDown) and
-  [SideView](src/Trailblazer/Pathing/Search/SideView) for their native entry
-  points.
+- Keep service entry points with their owners. Start at
+  [Pathing](src/Trailblazer/Pathing) for map and motion queries or
+  [Search/Guide](src/Trailblazer/Pathing/Search/Guide) for guide acquisition.
+  [Admission](src/Trailblazer/Pathing/Search/Admission) validates spatial
+  endpoints. [Scheduling](src/Trailblazer/Pathing/Search/Scheduling) owns
+  tickets, fairness and frame allowances across modes.
+- [Planar](src/Trailblazer/Pathing/Search/Planar) shares route construction
+  between its `TopDown` and `SideView` implementations. Follow the algorithm
+  into A* or Flow for shared search work. In
+  [Flow](src/Trailblazer/Pathing/Search/Flow), use `Integration` to build a
+  field, `Payloads` to retain it and `Sampling` to follow it.
+- [Motion](src/Trailblazer/Navigation/Motion) contains the standalone
+  composition entry points and movement checks.
+  [MovementGroups](src/Trailblazer/Navigation/MovementGroups) coordinates
+  travel. [Formation](src/Trailblazer/Navigation/Formation) assigns and
+  optionally reserves destinations independently of group membership.
 - [Motor](src/Trailblazer/Navigation/Motor),
   [Navigator](src/Trailblazer/Navigation/Navigator) and
   [Steering](src/Trailblazer/Navigation/Steering) group implementations under

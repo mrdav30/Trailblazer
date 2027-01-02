@@ -98,7 +98,7 @@ provide the baseline for D2.
 
 ## D2 — Share ordered spatial candidates
 
-**Implemented.** For D1's named Solid case the [scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+**Implemented.** For D1's named Solid case the [scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
 freezes the current submission horizon. Even a later follower in a newer
 A* cohort must be inside that original window. No queue reordering or
 additional graph leases. Each reader resolves its own start and pays the
@@ -162,7 +162,7 @@ held at 10,232 B. Keep these cases in D4's tight-pool comparisons.
 
 ## D3 — Avoid repeated planar admission
 
-**Implemented.** [Planar scheduling](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+**Implemented.** [Planar scheduling](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.Planar.cs)
 uses a live route to prove its destination. A compatible follower on
 the same source map resolves its own start and deducts the builder's
 full destination charge. It can take that route or wait. An admitted
@@ -612,7 +612,7 @@ after starting rose from 112 to 540 and 138 to 664. Each mode also
 had four half-step reversals. A single walker reproduced the turn
 back on the original build. See [#198](../issue-tracker.md#trb-issue-198---planar-reversal-after-a-live-edit).
 
-[BindPlanarAdmission](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+[BindPlanarAdmission](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.Planar.cs)
 now lets a fresh builder prove the region on the current graph.
 A follower can use that proof only on the same graph and with the
 same source map. A deferred start remembers the graph that admitted

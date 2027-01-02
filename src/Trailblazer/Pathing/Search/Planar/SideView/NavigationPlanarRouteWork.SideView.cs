@@ -10,6 +10,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Pathing;
 
+/// <content>Builds side-view waypoints from the route and its supporting surfaces.</content>
 internal sealed partial class NavigationPlanarRouteWork
 {
     private NavigationGuideStatus AdvanceSideViewPoints(NavigationSideViewSearch sideView,

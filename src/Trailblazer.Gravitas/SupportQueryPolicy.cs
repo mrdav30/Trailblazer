@@ -10,6 +10,7 @@ using Gravitas.Queries;
 
 namespace Trailblazer.Navigation;
 
+/// <summary>Tracks the budget, scratch storage and result of physical support queries.</summary>
 internal struct SupportQueryPolicy
 {
     internal PhysicsQueryBudget Budget { get; private set; }

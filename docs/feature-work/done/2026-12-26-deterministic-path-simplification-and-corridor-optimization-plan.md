@@ -116,7 +116,7 @@ The write cursor and raw cursor never diverged.
 
 A ray limit can also delay publication. Once the last miss is complete,
 the next call switches to `CopyRaw` without spending a credit. The
-[scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+[scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
 sees the same search phase and remaining credits and ends the frame.
 An address stop enters fallback during the charged ray itself. At 64 rays
 the 86 extra yields coincided with 86 extra frames versus 1,024. Other

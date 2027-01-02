@@ -11,6 +11,7 @@ using GridForge.Grids.Topology;
 
 namespace Trailblazer.Pathing;
 
+/// <content>Resolves candidate destinations inside the requested arrival radius.</content>
 internal partial class NavigationPlanarSearch
 {
     private NavigationMapInstance? _goalMap;

@@ -21,7 +21,7 @@ Spatial `NearestNavigable` works through endpoint admission during search.
 
 [GridForge voxel lookup](https://github.com/mrdav30/GridForge/blob/v12.0.0/src/GridForge/Grids/VoxelGrid.cs) ·
 [Current endpoint and placement contracts](../site/guides/Pathing.md#endpoints) ·
-[Side-view anchor API](../../src/Trailblazer/Pathing/Search/SideView/TrailblazerPathingService.SideView.cs).
+[Side-view anchor API](../../src/Trailblazer/Pathing/TrailblazerPathingService.SideView.cs).
 
 ## First slice
 

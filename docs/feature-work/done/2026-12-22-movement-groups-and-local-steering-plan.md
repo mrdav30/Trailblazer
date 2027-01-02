@@ -497,7 +497,7 @@ that its current pose could no longer reach.
   capacity pressure and stale evidence hold travel without a fresh attempt.
   Keep speed selection, action ownership and scheduled connector validation
   separate. Side-view still follows its authored actions.
-- [SpatialMovement](../../../src/Trailblazer/Navigation/SpatialMovement.cs)
+- [SpatialMovement](../../../src/Trailblazer/Navigation/Motion/SpatialMovement.cs)
   checks voluntary travel after propulsion and braking. The motorless path
   checks the distance-limited suggestion. Both share their checks with
   Navigator. A raw heading still leaves clearance to the host. See

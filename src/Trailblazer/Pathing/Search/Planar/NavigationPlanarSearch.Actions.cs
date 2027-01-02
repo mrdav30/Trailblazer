@@ -9,6 +9,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Pathing;
 
+/// <content>Enumerates authored transitions alongside ordinary planar edges.</content>
 internal partial class NavigationPlanarSearch
 {
     // Ordinary native and seam ordinals sort before every action.

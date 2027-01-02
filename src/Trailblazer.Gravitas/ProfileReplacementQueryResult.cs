@@ -10,6 +10,7 @@ using Gravitas.Queries;
 
 namespace Trailblazer.Navigation;
 
+/// <summary>Maps a physical fit query to the profile replacement result reported by the adapter.</summary>
 internal static class ProfileReplacementQueryResult
 {
     internal static NavigationProfileReplacementStatus Resolve(PhysicsQueryExecutionStatus status,

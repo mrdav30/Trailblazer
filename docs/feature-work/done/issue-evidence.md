@@ -308,7 +308,7 @@ frames, outside its cohort in `Publication` after one build. Margins
 of 0 and 1 worked. The four new cases failed on `d0665dcd`, including
 the bounded 4,096-frame poll and both weighted follower cases.
 
-**Cause and correction.** [Search](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+**Cause and correction.** [Search](../../../src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWork.cs)
 settled costs 0 through 4. [The cache](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs)
 required a last settled cost of at least 4½. The heap already proved
 that no remaining node cost less than 5. Publish that exclusive bound
@@ -366,7 +366,7 @@ with range 1/16, for A* and Flow. All eight cases failed before the fix.
 An external host then matched Navigator on all eight zigzags and eight
 straight controls at speed 5. A standalone minimum of 1 also kept moving.
 
-**Correction.** [Spatial steering](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+**Correction.** [Spatial steering](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Recovery.cs)
 compares each accepted foot to the target that produced the step.
 On the first retry boundary, `GetStuckThresholdSpeed` uses the sampled
 velocity, committed acceleration and inverse timestep to check the last
@@ -1385,7 +1385,7 @@ with Flow, group 7 and zero weights. Accept every proposal to isolate
 guidance. Both hosts and acquisition modes stalled. Immediate slot 0
 reached (8, 5) on frame 16. On frame 17
 [`RefreshLineOfSightState`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
-checked (16, 5) but [`FindTargetDirection`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+checked (16, 5) but [`FindTargetDirection`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Steps.cs)
 aimed at (16, 4). The accepted XZ step was (+0.124035, −0.015504).
 By frame 29 the center (9.612452, 4.798444) was inside the opening
 but Z − ⅜ crossed the 4.5 edge. Slot 0 stayed near (9.984556, 4.751931)
@@ -1485,7 +1485,7 @@ to 50,000. Right input moved 100,000 units. With both speeds one raw
 unit and zero acceleration the motor still moved one raw unit.
 
 `ClampMagnitude` compares rounded squares. Both can saturate or both can
-vanish. [SpatialMotion](../../../src/Trailblazer/Navigation/SpatialMotion.cs)
+vanish. [SpatialMotion](../../../src/Trailblazer/Navigation/Motion/SpatialMotion.cs)
 now clamps a single axis directly and compares mixed lengths exactly.
 It verifies the ordinary root against adjacent raw units before falling
 back to the full ceiling calculation. The same bounded scaling used by
@@ -1690,7 +1690,7 @@ that flag left recovery waiting for a periodic slot.
 
 [Direct acquisition](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs)
 now completes pending requests in both modes. Optional checks keep the
-last mandatory result. A [stuck retry](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+last mandatory result. A [stuck retry](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Recovery.cs)
 requests a fresh ray at the next eligible sample. Both modes gave eight
 headings, four retries and one stop without arrival. Immediate stopped on
 frame 13. Scheduled still stopped on frame 23 because the initial request

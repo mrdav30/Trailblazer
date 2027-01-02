@@ -14,6 +14,7 @@ using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
+/// <content>Checks the rounded side-view footprint against the cells touched by a step.</content>
 internal sealed partial class NavigationPlanarWork
 {
     internal NavigationGuideStatus ValidateRoundedSideViewMotion(GridWorld world, NavigationWorldGraph graph,

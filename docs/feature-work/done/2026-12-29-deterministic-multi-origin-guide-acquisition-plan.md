@@ -39,7 +39,7 @@ route. A wall or a toll can make the closest walker the most expensive.
 | [#061, 64 walkers at a gate](../done/benchmark-signal-evidence.md#change-the-first-field) | With reversed starts and the opening at Z = 5, scheduling a known expensive origin first cut builds from 8 to 1. First movement shifted from frames 19–171 to 25–30. | The last walker started much sooner. The first waited six more frames. |
 | [Same gate, whole trip](../done/benchmark-signal-evidence.md#what-the-crowd-costs) | Last arrival improved from frame 344 to 208, but frame p99 rose from 1.68 to 3.30 ms. | Measure how many actors begin moving together and what they cost after checkout. |
 
-At M1 the [scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+At M1 the [scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
 froze contiguous compatible requests. The oldest build stopped at its
 own coverage threshold. Followers proved their endpoints separately and
 could use the immutable field if covered. The oldest remaining uncovered
@@ -82,7 +82,7 @@ next eligible build.
   any separate proof as today. Each ticket still proves its own start.
 - **Per search workspace**, keep the heap, slot index, records, settled
   order, reverse traversal evidence and cumulative integration charges.
-  Stop [after a complete cost layer](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs),
+  Stop [after a complete cost layer](../../../src/Trailblazer/Pathing/Search/Flow/Integration/NavigationFlowFieldWork.cs),
   before counting transitions. Finalize the current answer independently.
   Keep the frontier private. The old lease must need none of this storage.
 
@@ -261,7 +261,7 @@ positions transient on [restore](../../site/guides/Serialization.md#navigator-pa
 ## M5C — Start long cohorts earlier
 
 **Implemented for A* and Flow in all three modes.** The
-[scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+[scheduler](../../../src/Trailblazer/Pathing/Search/Scheduling/NavigationGuideScheduler.cs)
 freezes the submission horizon and world sequence when it selects the
 oldest request. After finding a compatible follower it starts the build
 if the remaining submission range exceeds both a full frame’s operation
@@ -1755,7 +1755,7 @@ Even first plus final changed the contract for walkers in the middle.
   and 40 of 99 at the wall. At (14, 6) three probes became twelve.
   Splitting the wall lookup into two binary searches increased probes
   for 3,688 rows and reduced them for 3,600. Preserve the order used by
-  [sampling](../../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.cs).
+  [sampling](../../../src/Trailblazer/Pathing/Search/Flow/Sampling/NavigationSelectedEdgeProgressWork.cs).
 - Extend the X = 0–200 line at Z = 1 with a unit toll at 2 and a spur
   from X = 72 through Z = 3. Send 3, 71, 135, 3 to 0. Move the second
   walker to the spur tip. Its own field required local recovery and stayed

@@ -7,6 +7,7 @@
 
 namespace Trailblazer.Pathing;
 
+/// <content>Writes transition instructions for the actions selected along a planar route.</content>
 internal sealed partial class NavigationPlanarRouteWork
 {
     private void FillActionAt(NavigationAStarGuidePoint[] points, NavigationTransitionInstruction[] instructions,

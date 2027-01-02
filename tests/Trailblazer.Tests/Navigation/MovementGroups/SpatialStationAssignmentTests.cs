@@ -58,7 +58,8 @@ public sealed class SpatialStationAssignmentTests
         try
         {
             Start(0, Foot(1), Fixed64.Quarter);
-            Start(1, Foot(0), Fixed64.Half);
+            // Equal bodies can still have different permissions.
+            Start(1, Foot(0), restrictedArea ? Fixed64.Quarter : Fixed64.Half);
             Assert.Equal(NavigationGuideStatus.InvalidEnd, Probe(Query(0, Foot(7), budget)));
             Assert.Equal(NavigationGuideStatus.BudgetExceeded, Probe(Query(0, stations[0], default)));
             Assert.Equal(NavigationGuideStatus.Success, Probe(Query(0, stations[0], budget)));
@@ -77,7 +78,7 @@ public sealed class SpatialStationAssignmentTests
             var near = new NavigationEndpoint(stations[0], mapId);
             var duplicate = FormationPlacement.ForSpatial(context, [Member(0), Member(1)],
                 [near, near, new NavigationEndpoint(stations[1], mapId)], algorithm, budget);
-            Assert.Equal(NavigationGuideStatus.Pending, duplicate.Advance(5));
+            Assert.Equal(NavigationGuideStatus.Pending, duplicate.Advance(restrictedArea ? 4 : 5));
             Assert.Equal(NavigationGuideStatus.Success, duplicate.Advance(1));
             Assert.Equal(new int?[] { 2, 0 }, duplicate.Assignments.ToArray());
 
@@ -255,6 +256,14 @@ public sealed class SpatialStationAssignmentTests
         Array.Clear(stations);
         Assert.Equal(NavigationGuideStatus.Success, batch.Advance(2));
         Assert.Equal(new int?[] { 0, 2 }, batch.Assignments.ToArray());
+
+        // A zero-radius crew still needs distinct points. No exchange can
+        // uncover the duplicate, including for a member from another start.
+        var waiting = FormationPlacement.ForSpatial(world,
+            [new(null, a, point, policy.Key), new(null, b, point, policy.Key)],
+            [new(a), new(a)], algorithm, budget);
+        Assert.Equal(NavigationGuideStatus.Success, waiting.Advance(2));
+        Assert.Equal(new int?[] { 0, null }, waiting.Assignments.ToArray());
     }
 
     [Theory]

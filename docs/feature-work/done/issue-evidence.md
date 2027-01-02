@@ -223,7 +223,7 @@ for reversed Scheduled A* at 64 rays on Z = 5. Offset approach targets
 fell from 61 to 33. [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#compare-the-whole-journey-with-r1)
 checked accepted positions separately. Off-center arrivals fell from
 57 to 29. Check spacing separately from steering in
-[F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+[F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
 All 114 replays including controls matched positions and work counters
 across Windows and Linux in Release and ReleaseLean.
 

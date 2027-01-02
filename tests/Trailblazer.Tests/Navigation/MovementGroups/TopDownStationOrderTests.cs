@@ -195,12 +195,33 @@ public sealed class TopDownStationOrderTests
         Assert.Equal(new int?[] { 1, null, 0 }, batch.Assignments.ToArray());
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void EqualFootprints_DoNotKeepSearchingOverlappingStations(PathAlgorithm algorithm)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        PublishAisle(world);
+        var batch = FormationPlacement.ForTopDown(world,
+            [Member(3), Member(2), Member(1), Member(0)],
+            [Cell(6), Cell(6), Cell(7), Cell(7)], algorithm, Budget);
+
+        // The duplicate posts can never become free by exchanging equal bodies.
+        // The two neighboring posts are tangent, so each has one owner.
+        Assert.Equal(NavigationGuideStatus.Pending, batch.Advance(3));
+        Assert.Equal(NavigationGuideStatus.Success, batch.Advance(1));
+        Assert.Equal(new int?[] { 0, 2, null, null }, batch.Assignments.ToArray());
+    }
+
     [Fact]
     public void InterruptedExchange_CannotPublishAfterTheMapChanges()
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         PublishAisle(world);
-        var batch = FormationPlacement.ForTopDown(world, [Member(1), Member(0)], [Cell(3), Cell(3)],
+        // Keep the exchange open. Uniform crews can discard a duplicate after its first clash.
+        var smaller = new FormationMember("aisle", Vector2d.Zero, new NavigationAgentProfile2D(
+            NavigationMode2D.TopDown, Fixed64.Quarter, default, default, default, default, TraversalMedia.Solid, default), Ground);
+        var batch = FormationPlacement.ForTopDown(world, [Member(1), smaller], [Cell(3), Cell(3)],
             PathAlgorithm.AStar, Budget);
         Assert.Equal(NavigationGuideStatus.Pending, batch.Advance(3));
         var remove = new NavigationMapRemoveOperation("aisle", 3, world.FrameCount + 1);

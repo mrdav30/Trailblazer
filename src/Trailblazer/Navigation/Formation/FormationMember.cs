@@ -79,5 +79,7 @@ public readonly struct FormationMember
     internal NavigationAgentProfile SpatialProfile => new(new KinematicBodyShape(Radius, _height, _rootOffset),
         _step, _drop, _media, Capabilities);
 
+    internal bool SameFootprint(in FormationMember other) => Radius == other.Radius && _height == other._height;
+
     internal FormationFootprint At(in Vector3d position) => new(position, Radius, _height);
 }

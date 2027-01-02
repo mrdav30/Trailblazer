@@ -27,7 +27,7 @@ route. A wall or a toll can make the closest walker the most expensive.
 - **[Movement groups](../../site/guides/NavSteering.md#movement-groups)** shape
   local movement and suggest offsets. Prewarming membership does not request
   a field. Keep the direct travel check before requesting guidance.
-- **[Formation placement](../2026-12-24-deterministic-formation-placement-plan.md)**
+- **[Formation placement](2026-12-24-deterministic-formation-placement-plan.md)**
   owns any future promise of distinct places. Keep exact destinations and
   arrival regions intact, including when different places prevent sharing.
 
@@ -1242,7 +1242,7 @@ to offsets they had passed.
 The defaults finished on 41. All three runs occupied six distinct
 positions. Earlier departures cannot guarantee spacing.
 
-For [F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+For [F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
 keep fixed pacing, disable groups and local weights and give walker
 j = 63 − i a goal (12 + j % 8, 1 + floor(j / 8)) instead of (16, 5).
 All 64 reached their exact targets. Flow went from 8 to 64 builds,

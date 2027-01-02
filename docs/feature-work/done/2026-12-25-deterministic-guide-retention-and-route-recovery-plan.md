@@ -487,7 +487,7 @@ and allocations unchanged across six measured trips per build.
 
 Both controls stayed out of #189. [R2](#r2--decide-when-a-shortcut-earns-the-switch)
 also tested the reverse decision when a walker already has a slot.
-Keep [distinct placement](../2026-12-24-deterministic-formation-placement-plan.md)
+Keep [distinct placement](2026-12-24-deterministic-formation-placement-plan.md)
 separate from a preference during travel.
 
 ### Flow at the gate after #186
@@ -937,7 +937,7 @@ finished sooner, 59 tied and 11 finished up to five frames later.
 Compare the final accepted foot with the requested goal. There were
 57 off-center finishes. Counting the previous approach target would
 give 61 because four walkers still finished at the center.
-[Placement](../2026-12-24-deterministic-formation-placement-plan.md)
+[Placement](2026-12-24-deterministic-formation-placement-plan.md)
 still owns distinct destinations.
 
 Each revision started 4,629 searches. R5 had 992 cache hits and 776 follower
@@ -1421,7 +1421,7 @@ and 57 off-center positions. [#192](issue-evidence.md#trb-issue-192---spatial-av
 gave 33 and 29. The completed build gave 56 and 52. All four differences
 were reversed zero-weight A* cases with zero or one ray. The extra
 counter preserved all 114 final replay hashes and work totals.
-[Formation placement](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+[Formation placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
 should measure actual spacing as well as intended assignments.
 
 ### Verification

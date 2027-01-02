@@ -22,13 +22,13 @@ namespace Trailblazer.Navigation;
 /// </remarks>
 public sealed partial class FormationPlacement
 {
-    private enum Search { Free, Occupied, Alternative }
+    private enum Search : byte { Free, Occupied, Alternative }
+    private enum Availability : byte { Free, Exchangeable, Closed }
 
     private struct Station
     {
         public int Member;
-        public bool Taken;
-        public bool NoAlternative;
+        public Availability State;
     }
 
     private readonly TrailblazerWorldContext _context;
@@ -48,6 +48,7 @@ public sealed partial class FormationPlacement
     private int _firstFree;
     private int _station;
     private Search _search;
+    private readonly bool _uniformFootprints;
     private int _occupied;
 
     private FormationPlacement(TrailblazerWorldContext context, ReadOnlySpan<FormationMember> members,
@@ -58,9 +59,13 @@ public sealed partial class FormationPlacement
         TrailblazerWorldContext.ThrowIfUnusable(context);
         ChronicleGuard.ThrowIfArgumentOutOfRange(algorithm is not PathAlgorithm.AStar and not PathAlgorithm.FlowField,
             (int)algorithm, nameof(algorithm));
+        _uniformFootprints = true;
         foreach (ref readonly var member in members)
+        {
+            _uniformFootprints &= member.SameFootprint(members[0]);
             ChronicleGuard.ThrowIfArgument(member.Medium == TraversalMedium.Unknown || member.IsSpatial != (feet != null),
                 nameof(members), "All members must be initialized and match the placement dimension.");
+        }
 
         if (reservations != null)
         {
@@ -97,8 +102,10 @@ public sealed partial class FormationPlacement
         && _reservations != null && _reservationVersion != _reservations.Version;
 
     /// <summary>World changes invalidate the batch. Changes to supplied reservations invalidate pending work.</summary>
+    /// <remarks>A deferred pathing reset makes the batch stale immediately. Existing claims remain held.</remarks>
     public NavigationGuideStatus Status => _context.IsDisposed || !_context.World.IsActive
-        || !_snapshot.Equals(Snapshot()) || ReservationsChanged
+        // A deferred reset can close snapshot admission before replacing the old graph.
+        || _context.Pathing.NavigationGraphStore.IsSafetyPending || !_snapshot.Equals(Snapshot()) || ReservationsChanged
         ? NavigationGuideStatus.Stale : _status;
 
     /// <summary>Gets station indices in member order. Null means no assignment in this pass.</summary>
@@ -114,6 +121,10 @@ public sealed partial class FormationPlacement
     }
 
     /// <summary>Checks at most <paramref name="maxRouteChecks"/> member and station pairs synchronously.</summary>
+    /// <remarks>
+    /// When all footprints match, a reachable station that overlaps an assignment or reservation
+    /// can be skipped for the rest of the pass. A route miss applies only to the current member.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The route limit is negative.</exception>
     /// <returns>
     /// Pending permits another slice. Success completes the pass, including any unassigned members.
@@ -156,23 +167,42 @@ public sealed partial class FormationPlacement
         if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.InvalidEnd or NavigationGuideStatus.NoPath))
             return status;
 
-        // A route exists. A different challenger could fit even if this one cannot.
-        if (status == NavigationGuideStatus.Success && _search == Search.Alternative)
-            _stations[_occupied].NoAlternative = false;
-        if (status == NavigationGuideStatus.Success && Fits(actor, position))
+        if (status != NavigationGuideStatus.Success)
+        {
+            _station++;
+            return NavigationGuideStatus.Success;
+        }
+
+        // A different challenger could fit even if this one cannot.
+        if (_search == Search.Alternative)
+            _stations[_occupied].State = Availability.Exchangeable;
+        if (Fits(actor, position))
             Accept(actor, position);
         else
+        {
+            SkipOverlapForEqualBodies();
             _station++;
+        }
         return NavigationGuideStatus.Success;
+    }
+
+    // Exchanges keep every occupied position. Equal bodies keep the same space,
+    // and changing a reservation invalidates a pending pass.
+    private void SkipOverlapForEqualBodies()
+    {
+        if (!_uniformFootprints)
+            return;
+
+        _stations[_station].State = Availability.Closed;
+        AdvanceFirstFree();
     }
 
     private bool FindCandidate()
     {
-        bool occupied = _search == Search.Occupied;
+        var wanted = _search == Search.Occupied ? Availability.Exchangeable : Availability.Free;
         while (_station < _stations.Length)
         {
-            ref readonly var place = ref _stations[_station];
-            if (occupied ? place.Taken && !place.NoAlternative : !place.Taken)
+            if (_stations[_station].State == wanted)
                 return true;
             _station++;
         }
@@ -237,7 +267,7 @@ public sealed partial class FormationPlacement
             _occupied = _station;
             // Free places only disappear. If every alternative misses on this
             // publication, later challengers cannot move this owner either.
-            _stations[_occupied].NoAlternative = true;
+            _stations[_occupied].State = Availability.Closed;
             _search = Search.Alternative;
             _station = _firstFree;
             return;
@@ -247,16 +277,20 @@ public sealed partial class FormationPlacement
         if (_search == Search.Alternative)
             Assign(_member, _occupied, AssignedPosition(actor, _occupied));
         Assign(actor, _station, position);
-        // Exchanges never free an earlier slot.
-        while (_firstFree < _stations.Length && _stations[_firstFree].Taken)
-            _firstFree++;
+        AdvanceFirstFree();
         NextMember();
+    }
+
+    private void AdvanceFirstFree()
+    {
+        while (_firstFree < _stations.Length && _stations[_firstFree].State != Availability.Free)
+            _firstFree++;
     }
 
     private void Assign(int actor, int station, in Vector3d position)
     {
         _assignments[actor] = station;
-        _stations[station] = new Station { Member = actor, Taken = true };
+        _stations[station] = new Station { Member = actor, State = Availability.Exchangeable };
         if (_centers != null)
             _centers[actor] = position;
     }

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Check Git history before assigning the next ID, `TRB-Benchmark-091`.
+- Check Git history before assigning the next ID, `TRB-Benchmark-093`.
   Keep the ID and anchor through promotion and closure.
 - Put investigations we intend to run in **Active Signals**. Put work
   that needs more evidence in **Experimental Signals** and say what
@@ -22,9 +22,33 @@ correctness defects.
 
 ## Active Signals
 
-No active signals.
+<a id="trb-benchmark-091"></a>
+
+### TRB-Benchmark-091 - Check many different formation posts
+
+**First.** On the [F5 open floor](done/2027-01-01-formation-placement-controls.md#scale-and-cutoffs)
+at 256 distinct goals, one spatial Flow pass used 521 ms and 6.6 MB of
+frame allocation versus 25 ms and 0.79 MB with A*. Top-down passes
+took 71–76 ms. Even four checks can take 21 ms on a longer approach.
+Use the [F5 recipe](done/2027-01-01-formation-placement-controls.md#f5-verification)
+on `40fe84e1` with F5 applied. Keep the [64-post warm control](done/2027-01-01-formation-placement-controls.md#matched-orders).
+Compare cold, resident and displaced fields. Separate validation, search, route
+extraction and retention. Test a proof that avoids retaining unused
+guides against paced A*. Preserve station choice, budgets, stale
+results and independent travel. Count the next order's cache hits too.
 
 ## Experimental Signals
+
+<a id="trb-benchmark-092"></a>
+
+### TRB-Benchmark-092 - Scan sparsely held formation tables
+
+[F5 capacity trials](done/2027-01-01-formation-placement-controls.md#claims-and-vacancies)
+put one warm claim and release near 3 µs with 4,096 slots versus
+0.1 µs with 64. Promote if large shared tables account for meaningful
+work in a crew replay. Compare a high-water mark with the bounded
+scan under holes, late vacancies, replacement and full occupancy.
+Include setup bytes and the cost of shrinking the occupied range.
 
 <a id="trb-benchmark-082"></a>
 

@@ -1,6 +1,6 @@
 # Deterministic Formation Placement
 
-**In progress. Follow-up to [movement groups and local steering](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
+**Completed on 2027-01-02. Follow-up to [movement groups and local steering](2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
 Ten workers get one order to gather near a mine. If any reachable position
 in range will do, start with `arrivalRadius`. If the mine has seven work
 stations, the host needs to know which seven workers have a place and what
@@ -16,7 +16,7 @@ a reserved destination at all.
 | Pursue a moving target | A shared objective and host-directed updates | The crowd keeps advancing and responds when the target moves. |
 | Hold a line or occupy separate stations | Optional placement for one order | Each assigned actor has a distinct legal place. The host sees who is waiting. |
 
-[Arrival range](../site/guides/Pathing.md#endpoints) permits several acceptable
+[Arrival range](../../site/guides/Pathing.md#endpoints) permits several acceptable
 endpoints, including around a blocked center. Two searches can still select
 the same endpoint. A movement-group slot identifies a member. An offset
 expresses a preference. Physical occupancy records where the body actually
@@ -51,7 +51,7 @@ actions out of the first implementation.
 ## F1 — Establish when a radius is enough
 
 **Measured on 2027-01-01. Reviewed before F2.** See the
-[replay inputs, results and limits](done/2027-01-01-formation-placement-controls.md).
+[replay inputs, results and limits](2027-01-01-formation-placement-controls.md).
 
 | Host intent | F1 result | Recommendation |
 | --- | --- | --- |
@@ -62,14 +62,14 @@ actions out of the first implementation.
 ### What to carry into F2
 
 - **Separate choosing a place from switching the route.** With
-  [64 walkers](done/2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes)
+  [64 walkers](2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes)
   and known places, Flow started the last walker on frame 44 using a
   shared approach and on 1,047 with individual routes from the start.
   Both ended in 64 distinct positions. A* also preserved its shared
   start time. Keep the place visible to the host early. Test a later
   route switch while the shared approach still helps.
 - **Preserve access to empty places.** In the
-  [seven-station queue](done/2027-01-01-formation-placement-controls.md#change-one-thing-at-a-time),
+  [seven-station queue](2027-01-01-formation-placement-controls.md#change-one-thing-at-a-time),
   changing only the within-column order left two of seven assigned
   workers blocked. With two rows even distinct goals could jam before
   the gate. Compare approach order and occupied passages. Leave queueing,
@@ -78,10 +78,10 @@ actions out of the first implementation.
   disappear or turn a walker back. A shared physics step can clip a
   move against a parked body and still allow moving peers to overlap.
   Keep direct and controller paths, registered arrivals, explicit
-  retirement and the three [contact controls](done/2027-01-01-formation-placement-controls.md#contact-and-capacity).
+  retirement and the three [contact controls](2027-01-01-formation-placement-controls.md#contact-and-capacity).
 - **Keep other causes visible.** Separate admission time
-  ([#088](benchmark-signal-hardening-backlog.md#trb-benchmark-088)),
-  [reader pressure](benchmark-signal-hardening-backlog.md#trb-benchmark-089),
+  ([#088](../benchmark-signal-hardening-backlog.md#trb-benchmark-088)),
+  [reader pressure](../benchmark-signal-hardening-backlog.md#trb-benchmark-089),
   ticket waits, vetoes, first displacement and final spacing.
   A walker waiting on a route has not proved that a station is occupied.
 
@@ -93,33 +93,33 @@ keeping existing trek defaults.
 **Measured on 2027-01-01. Reviewed before F3.** A host can choose a
 place before departure and wait until there is room to approach it.
 No new runtime API was needed to prove the handoff. See the
-[public examples and replay controls](done/2027-01-01-formation-placement-controls.md#assignment-and-route-handoff).
+[public examples and replay controls](2027-01-01-formation-placement-controls.md#assignment-and-route-handoff).
 
 | Order | What worked | What to preserve |
 | --- | --- | --- |
 | Pursue a player | Updating a shared region after meaningful movement kept ten pursuers moving when overlap was allowed. | Let the host choose contact rules, cadence and when to engage. No station allocation. |
-| Staff a mine | [Seven places for ten workers](../../tests/Trailblazer.Tests/Navigation/MovementGroups/TopDownStationOrderTests.cs) needed seven route checks. [Two different profiles](../../tests/Trailblazer.Tests/Navigation/MovementGroups/SpatialStationAssignmentTests.cs) needed one exchange to place both. | Keep a stable candidate order and bound the checks. A worker without proof may still have a place. |
+| Staff a mine | [Seven places for ten workers](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/TopDownStationOrderTests.cs) needed seven route checks. [Two different profiles](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/SpatialStationAssignmentTests.cs) needed one exchange to place both. | Keep a stable candidate order and bound the checks. A worker without proof may still have a place. |
 | March in ranks | On open ground all 64 reached their translated places under a position veto. Choosing each actor’s nearest free place got only 12 there in top-down. | Prefer the authored rank and file. Change travel order when space narrows and restore the intended shape beyond it. |
 
 ### One order for a squad
 
 Separate the **travel objective** from **who belongs where**. In the
-[64-walker gate](done/2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes),
+[64-walker gate](2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes),
 sharing the approach and splitting beyond the opening got everyone moving
 by frame 44 and into 64 distinct places by 184 with spatial Flow.
 Individual goals from departure took 1,047 and 1,185. This run allowed
-overlap. The [open-ground controls](done/2027-01-01-formation-placement-controls.md#pursuit-shared-travel-and-ranks)
+overlap. The [open-ground controls](2027-01-01-formation-placement-controls.md#pursuit-shared-travel-and-ranks)
 show why directing every member toward the center can jam a solid squad.
 
 Today a movement group coordinates local behavior. Each member requests
-guidance. [Spatial Flow](../site/guides/Pathing.md) can share a field
-across covered origins. [Top-down Flow](../site/guides/Pathing.md#planar-scheduling-rules)
+guidance. [Spatial Flow](../../site/guides/Pathing.md) can share a field
+across covered origins. [Top-down Flow](../../site/guides/Pathing.md#planar-scheduling-rules)
 can continue the search for compatible exact goals and still extracts
 a route per origin. A* from different starts generally needs separate
 paths. Keep each actor's clearance, accepted progress and pending
 action independent.
 
-[One search for a squad](done/2027-01-01-formation-placement-controls.md#one-search-for-a-squad)
+[One search for a squad](2027-01-01-formation-placement-controls.md#one-search-for-a-squad)
 worked under specific conditions. A covering origin first brought
 spatial Flow down to one build across 64 initial requests. In a
 separate top-down host, one centerline and 60 distinct leg checks
@@ -147,7 +147,7 @@ of scope.
 - Distinguish a provisional choice, a proven route, a place held for
   this order and physical arrival. Give the host an explicit result
   when work runs out. Avoid synchronous proof for the entire crowd
-  ([large-order evidence](done/2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)).
+  ([large-order evidence](2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)).
 - Keep the travel policy replaceable. The host can use exact orders,
   a shared approach or files. Recheck from accepted poses before the
   final leg. Preserve squad identity separately when exact orders
@@ -159,9 +159,9 @@ of scope.
 
 ## F3 — Make distinct placement optional and discoverable
 
-**Implemented on 2027-01-01.** Use [one ordered batch](../site/guides/NavSteering.md#choose-distinct-stations)
+**Implemented on 2027-01-01.** Use [one ordered batch](../../site/guides/NavSteering.md#choose-distinct-stations)
 for exclusive posts. Keep the ordinary rally or pursuit order for a
-horde. The [seven-station example](../site/guides/Navigator.md#assign-seven-stations-to-ten-workers)
+horde. The [seven-station example](../../site/guides/Navigator.md#assign-seven-stations-to-ten-workers)
 leaves three workers waiting. Both Navigators and standalone steering
 accept the selected destinations directly. No controller flag or
 additional trek overload is needed.
@@ -183,38 +183,38 @@ additional trek overload is needed.
   proof budget or unavailable reader exposes no partial assignment.
   Drop the batch if a captured actor changes. The host owns the order
   and rechecks final travel from accepted poses.
-- The [placement controls](done/2027-01-01-formation-placement-controls.md#placement-batch-checks)
+- The [placement controls](2027-01-01-formation-placement-controls.md#placement-batch-checks)
   cover a split aisle and a 1,000-member order. Skipping exhausted
   exchanges cut the aisle from 180 checks to 60. Even one successful
   check per worker is expensive at scale. Bound the whole order too.
 
 ## F4 — Keep assignments valid through change
 
-**Implemented on 2027-01-01.** Share [one bounded table](../site/guides/NavSteering.md#hold-stations-across-orders)
+**Implemented on 2027-01-01.** Share [one bounded table](../../site/guides/NavSteering.md#hold-stations-across-orders)
 between competing orders. Claims follow the host order through travel,
 leaving a group and arrival. They never grant clearance or block a route.
 The host releases on departure, replacement, cancellation or teardown.
 
-- [Vacancies and competition](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationReservationTests.cs).
+- [Vacancies and competition](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationReservationTests.cs).
   Check the current footprint before searching a held place and again
   at handoff. A change during a pending pass invalidates it. Two finished
   passes can compete safely. The first claim in host command order wins.
   Three waiters, reversed registration, cancellation, stale release and
   republishing the same space under a different map ID and dimension
   all preserve ownership. A world reset ends the table's lifetime.
-- [Route handoff](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationHandoffTests.cs).
+- [Route handoff](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationHandoffTests.cs).
   A refused submission keeps the old order. A closed gate can refuse a
   top-down Immediate trek synchronously. Spatial in both modes and
   Scheduled top-down can lose the old route before learning of the cut.
   Reissue from the accepted pose. Keep or release claims explicitly.
-- [Checkpoint](../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationCheckpointTests.cs).
+- [Checkpoint](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/FormationCheckpointTests.cs).
   Stage saved orders in a fresh world before admitting waiters. Conflicting
   claims reject the staged restore. JSON and standard MemoryPack keep
   assignment, departure and handoff order. The approaching worker took
   one extra frame to reacquire at a center. F4 kept the record schemas.
-  The [quarter-step reversal fix](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
-  later changed the [walking checkpoint versions](../MIGRATION.md#recreate-walking-checkpoints).
-  Use fresh saves for F5.
+  The [quarter-step reversal fix](../issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
+  later changed the [walking checkpoint versions](../../MIGRATION.md#recreate-walking-checkpoints).
+  F5 used fresh saves.
 
 On Windows x64 .NET 10 Release, four launches per variant compared
 64 top-down workers on an open 8 × 8 starting block with 64 distinct
@@ -223,38 +223,38 @@ places ten units east. Against `6f514c57`, batch setup went from
 A reusable 64-place table and handle array used 4,712 B together.
 Claiming and releasing all places added no warm allocation over the
 searches (70,144 B A*, 68,096 B Flow). These short runs establish
-storage costs. F5 should vary table capacity and occupancy independently,
-including a late vacancy and mostly empty tables, before choosing an
-index over the bounded scan.
+storage costs. F5 tested larger tables and late vacancies.
 
 ## F5 — Verify cost, parity and adoption
 
-Repeat F1 with placement disabled and enabled. On the
-[reversed 64-walker Immediate Flow gate](done/2027-01-01-formation-placement-controls.md#existing-offsets)
-use Z = 5, 64 rays, default weights and the default recheck countdown.
-Compare assignments, workers without a place, distinct legal finishes,
-accepted spacing, field sharing and last arrival against frame 154.
-Report how much of R2's historical 215 → 162 gain survives as well.
+Use [distinct stations](../../site/guides/NavSteering.md#choose-distinct-stations)
+for a crew that needs them. A common goal still suits pursuit and
+a radius still suits rally orders. The [seven-post host](../../site/guides/Navigator.md#assign-seven-stations-to-ten-workers)
+limits work before dispatch. The host controls the approach, handoff,
+waiting queue and physical response.
 
-Repeat the [split aisle](done/2027-01-01-formation-placement-controls.md#placement-batch-checks)
-with half the stations unreachable, then with overlapping but reachable
-stations. Vary actor size and compare total route checks, occupied
-station scans and spatial reader pressure. Compare first orders in
-both dimensional orders and in isolation, following the
-[shared member measurements](done/2027-01-01-formation-placement-controls.md#one-member-type-for-both-modes).
-Test a host cutoff before running a large order to completion. Bound candidate generation,
-route proofs, reassignment and retries explicitly. Avoid an all-pairs path
-search or a complete reassignment on every frame. Measure setup, first
-assignment, replacement, release, warm allocations, retained bytes and
-worst complete frame alongside typical frame time. Count distinct Flow
-payloads, accepted steps, idle actors and physical contacts. Record the
-first scale that misses the host's frame budget and the responsible work.
+- [The gate](2027-01-01-formation-placement-controls.md#a-march-with-a-narrow-gate)
+  took 154 frames to converge on one point. A* checks over two frames,
+  shared Flow travel and individual final legs filled 64 distinct posts
+  by frame 166. One search cannot establish clearance for a whole rank.
+- Equal footprints let the batch skip proven overlaps after the first
+  conflict. Both modes needed ten checks instead of 190 on duplicate
+  stations. With 64 held posts the next 64 workers spent 64 pair credits
+  instead of 4,096. A failed route remains specific to the worker.
+- [Seven reachable posts](2027-01-01-formation-placement-controls.md#doorway-dispatch-with-physical-bodies)
+  still left workers blocked under physics. Releasing the next walker at
+  an accepted doorway crossing filled every post in both dimensions.
+- A pathing reset can stop admission before the visible graph changes.
+  Reject stale batches at that boundary and leave existing holders alone.
+- [Scale and replay](2027-01-01-formation-placement-controls.md#f5-verification)
+  support keeping placement optional. Track [many distinct goals](../benchmark-signal-hardening-backlog.md#trb-benchmark-091)
+  and [sparse reservation tables](../benchmark-signal-hardening-backlog.md#trb-benchmark-092)
+  separately. [Automatic formation travel](#one-order-for-a-squad)
+  still needs evidence for narrowing and reforming.
 
-Verify identical replay across Windows and Linux, Release and ReleaseLean,
-including JSON and standard MemoryPack. Run [repository gates](../../AGENTS.md#testing-workflow),
-independent review and the guide build. Publish a short decision table in
-[NavSteering](../site/guides/NavSteering.md#movement-groups) and a working
-example in [Navigator](../site/guides/Navigator.md). Document capacity,
-release and retry semantics in XML. Update migration guidance for any
-changed contract. Keep the ordinary exact, ranged and pursuit examples
-free of placement setup.
+Windows and Linux x64 passed Release and ReleaseLean, including full
+reported line, branch and executable-method coverage for both assemblies.
+[Replay checks](2027-01-01-formation-placement-controls.md#replay-and-adoption)
+covered standalone and integrated movement, fresh saves and claim handoff.
+Independent review caught repeated held-post checks and a first-order
+retry that could look like a refusal in the example. Both were corrected.

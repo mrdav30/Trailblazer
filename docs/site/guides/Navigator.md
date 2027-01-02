@@ -316,30 +316,39 @@ If anywhere near the mine will do, use the rally order above. If seven
 workers need seven different stations, use `FormationPlacement` once
 for the order. The other three can wait without piling up at the door.
 
-In this top-down excerpt, `crew` is an array of ten steering-enabled
+In this top-down excerpt, `crew` is an array of ten idle, steering-enabled
 Navigators in queue order. The host supplies seven published
 `NavigationCellAddress` values in `stations`, farthest into the mine
-first. Capture the members once, before anyone moves.
+first. Capture the members once, before anyone moves. Use A* to check
+individual posts. Travel can use a different algorithm.
 
 ```csharp
 var members = Array.ConvertAll(crew, w => new FormationMember(
     "mine", w.Pose.Center, w.NavigationProfile, policy, w.CurrentMedium));
 var placement = FormationPlacement.ForTopDown(
-    context, members, stations, PathAlgorithm.FlowField, budget);
+    context, members, stations, PathAlgorithm.AStar, budget);
 ```
 
 Call this host function once per fixed step until it returns true.
 Keep the same batch between calls. Each call checks up to two pairs.
-Set a limit on the number of slices for the order. If it expires,
-discard the batch and reconsider the list. The host callbacks decide
-what to do on failure or when a worker has no place.
+This host allows eight steps for the order. On timeout it discards
+the unfinished batch and reconsiders the list. The reporting and
+waiting functions below are host callbacks.
 
 ```csharp
+int slicesLeft = 8;
+
 bool TryDispatch()
 {
     var status = placement.Advance(maxRouteChecks: 2);
     if (status == NavigationGuideStatus.Pending)
-        return false;
+    {
+        if (--slicesLeft > 0)
+            return false;
+
+        ReportPlacementTimeout();
+        return true;
+    }
     if (status != NavigationGuideStatus.Success)
     {
         ReportPlacementFailure(status);
@@ -356,12 +365,24 @@ bool TryDispatch()
         }
         var result = crew[i].ApplyGuidedTrekRequest(
             stations[station], policy, PathAlgorithm.FlowField, budget);
-        if (result is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
+        // A first Immediate order can wait for capacity and retry on its own.
+        if (result is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending)
+            && !crew[i].Steering!.IsAwaitingGuidance)
             ReportRefusal(crew[i], result);
     }
     return true;
 }
 ```
+
+While a worker awaits guidance, keep stepping it and watch its status.
+Cancel the order if the host stops waiting. For a replacement, a previous
+order may still be waiting. Use the [handoff example](#reserve-a-workers-place) below.
+
+**When bodies block one another**, save the assignments and pace entry.
+For example, send the next worker only when the previous worker's
+accepted center crosses the doorway. Give the queue a deadline and
+recheck the approach if the leader stops. A free post can still be
+behind a blocked door.
 
 For a long march, copy the indices into the squad order instead.
 Keep a shared objective through the gate. Once each worker clears it,
@@ -379,7 +400,7 @@ Use strict `NavigationEndpoint` values for the station feet.
 var members = Array.ConvertAll(crew, w => new FormationMember(
     "mine", w.FootPosition, w.NavigationProfile, policy));
 var placement = FormationPlacement.ForSpatial(
-    context, members, stations, PathAlgorithm.FlowField, budget);
+    context, members, stations, PathAlgorithm.AStar, budget);
 ```
 
 Use the same `Advance` loop and pass each assigned endpoint as the end

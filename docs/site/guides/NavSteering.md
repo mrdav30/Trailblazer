@@ -929,6 +929,7 @@ would scan twice and add a second, potentially different adjustment.
 | Order | What to use |
 | --- | --- |
 | Chase a moving target | Keep a shared objective. Update it when the host decides the target has moved enough. |
+| March through a narrow gate | Keep a common goal beyond the gate. Allow ranks to compress and send each walker to its own post once clear. |
 | Gather in an area | Use an arrival radius. Several actors can finish at the same point. |
 | Staff a mine or hold a line | [Assign distinct stations](Navigator.md#assign-seven-stations-to-ten-workers) before choosing how to travel. |
 
@@ -936,6 +937,14 @@ would scan twice and add a second, potentially different adjustment.
 `FormationMember` from a map ID, accepted center or foot, the matching
 profile, policy and current medium. Keep one dimension per batch.
 The batch rejects mixed or uninitialized members before searching.
+It checks the route using the supplied profile. The host still needs
+the right locomotion and physical support to execute it.
+
+Choose the search for the job. Start with A* to check many **different**
+posts. A separate Flow field for each can fill the cache quickly.
+For the march, spatial walkers heading to **one** objective can share a
+Flow field. Each still needs its own accepted start, lease and progress.
+Top-down walkers follow individual routes even with a common goal.
 
 Keep member and station arrays in stable order. For ranks, pair the
 front file with its intended posts first. For a narrow aisle, fill the far end first.
@@ -946,12 +955,16 @@ The batch copies both inputs. Keep the same index mapping in host code.
   routes and footprints must fit before either assignment changes.
   Bodies may touch. A null index means this pass found no place for
   that member. Longer exchanges or a different order might still work.
+  With equal footprints, an overlapping post stays blocked across
+  exchanges. A route miss for one worker leaves the post open to others.
 - **Geometry.** Top-down checks cell centers on the published plane.
   Spatial checks exact foot anchors, using zero resolution distance
   to skip off-center points even when their cell is reachable. It
-  compares horizontal radii only where body heights overlap. Use the
-  same medium for the whole route. Side-view and action routes are
-  outside this operation.
+  compares horizontal radii only where body heights overlap. A spatial
+  walker must fit each portal. A top-down circle can draw clearance
+  from [neighboring cells](Pathing.md#strict-top-down-placement).
+  Use the same medium for the whole route. Side-view and action routes
+  are outside this operation.
 - **Pacing.** `Advance` checks pairs synchronously even if the later
   trek is Scheduled. Each pair can require a full search. Limit both
   checks per step and total attempts for the order. If many places
@@ -973,9 +986,9 @@ batch with no competing orders, that may be all you need.
 
 If two squads use the same mine, give them **one** `FormationReservations`
 table in that world. Separate tables make independent decisions. Size it
-for the most simultaneous claims, including any replacements you want to
-hold before retiring the old orders. A claim covers the worker's physical
-footprint at the station, even across map IDs or dimensions. It leaves
+for peak simultaneous claims, including replacements held before retiring
+the old orders. Each check can scan the entire table. A claim covers
+the worker's physical footprint at the station, even across map IDs or dimensions. It leaves
 routes through that space open. Physics and actual vacancy remain host
 decisions.
 
@@ -990,7 +1003,9 @@ decisions.
 3. Keep the handle through group changes and arrival. Release it with
    `Dispose()` when the order ends or the worker leaves. Copies refer to
    one claim. Releasing an old copy cannot evict a new owner. Resetting
-   or closing the world ends every claim.
+   or closing the world ends every claim. A pathing-only reset stops
+   new claims from the old batch as soon as the reset is requested.
+   Existing holders keep their places.
 4. When the host confirms a vacancy, pass the remaining waiters in stable
    priority order and just that station. Skip cancelled orders. The first
    reachable worker wins, regardless of actor registration order.

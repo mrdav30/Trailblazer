@@ -746,7 +746,7 @@ as well as the work, so subtracting the two timings cannot isolate a method.
 | A*/128 | 4 / 126 | 281 | 1,483,977 | 5.18 / 2.75 |
 | Flow/128 | 34 / 56 | 299 | 1,185,140 | 4.30 / 2.47 |
 
-For [formation placement](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough),
+For [formation placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough),
 compare the same 64 walkers chasing a target shifted by +1, +2 and +1
 along Z on frames 17, 33 and 49. Cold Flow first moved on 51, repeat
 on 3. The cold trip ended on 227 with ten distinct positions and 1,489

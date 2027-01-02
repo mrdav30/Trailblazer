@@ -8,7 +8,7 @@ on `da3cde1c`. Recheck pacing before changing the defaults.
 When 64 walkers head for the same patch of ground, let them share the
 work of finding possible destinations. Each still needs a legal start,
 a reachable goal and an independent guide. A radius grants permission to
-finish nearby. [Formation Placement](../2026-12-24-deterministic-formation-placement-plan.md)
+finish nearby. [Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
 owns any promise of distinct places.
 
 ## Two lifetimes
@@ -661,7 +661,7 @@ The unpublished scans and per-reader progress stay transient. Keep
 simulation peers on the same build because the frame of delivery can
 change subsequent movement.
 
-Use the [F1 controls](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+Use the [F1 controls](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
 before choosing a placement policy. Keep the D4 reader tradeoff.
 Review the three later spatial finishes and planar interruption results
 separately. The replay measures guidance with host-accepted motion.

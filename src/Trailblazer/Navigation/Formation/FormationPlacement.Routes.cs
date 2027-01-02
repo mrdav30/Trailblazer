@@ -34,8 +34,14 @@ public sealed partial class FormationPlacement
 
     // Charge the pair even when we can skip its search. A held station
     // must not exhaust the route budget before we try a free one.
-    private bool IsReserved(in FormationMember actor, in Vector3d position) =>
-        _reservations != null && !_reservations.Fits(actor.At(position), out _);
+    private bool SkipReservedStation(in FormationMember actor, in Vector3d position)
+    {
+        if (_reservations == null || _reservations.Fits(actor.At(position), out _))
+            return false;
+
+        SkipOverlapForEqualBodies();
+        return true;
+    }
 
     private NavigationGuideStatus CheckTopDown(in FormationMember actor, NavigationCellAddress end, out Vector3d position)
     {
@@ -52,7 +58,7 @@ public sealed partial class FormationPlacement
             position = new Vector3d(prism.Center.X, layer.EmbeddingY, prism.Center.Z);
         }
 
-        if (IsReserved(actor, position))
+        if (SkipReservedStation(actor, position))
             return NavigationGuideStatus.InvalidEnd;
 
         var status = _context.Pathing.ResolveTopDownEndpoint(actor.MapId!, actor.Center, actor.Radius,
@@ -86,7 +92,7 @@ public sealed partial class FormationPlacement
     private NavigationGuideStatus CheckSpatial(in FormationMember actor, NavigationEndpoint station, out Vector3d position)
     {
         position = station.Position;
-        if (IsReserved(actor, position))
+        if (SkipReservedStation(actor, position))
             return NavigationGuideStatus.InvalidEnd;
 
         // Strict selects the containing cell. Requiring zero resolution distance

@@ -34,7 +34,8 @@ public sealed class FormationReservationTests
         FormationMember[] queue = cancel
             ? [Capture(unreachable), Capture(third)]
             : [Capture(unreachable), Capture(second), Capture(third)];
-        var pending = FormationPlacement.ForTopDown(world, queue, [Cell(10)], PathAlgorithm.AStar, Budget, table);
+        // Keep another station to check so a vacancy can invalidate the unfinished pass.
+        var pending = FormationPlacement.ForTopDown(world, queue, [Cell(10), Cell(11)], PathAlgorithm.AStar, Budget, table);
         Assert.Equal(NavigationGuideStatus.Pending, pending.Advance(1));
         owner.Dispose();
         Assert.Equal(NavigationGuideStatus.Stale, pending.Advance(2));
@@ -53,6 +54,38 @@ public sealed class FormationReservationTests
         owner.Dispose();
         Assert.True(admitted.IsHeld);
         admitted.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EqualFootprints_CheckAHeldStationOncePerBatch(bool spatial)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        PublishAisle(world, spatial: spatial);
+        Assert.True(world.World.ActiveGrids[0].Configuration.TryNormalize(out var binding));
+        var foot = GuidedPathTestScene.Anchor(binding, Cell(7).Index);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Half),
+            default, default, TraversalMedia.Solid, default);
+        var table = new FormationReservations(world, 2);
+        var worker = new FormationMember("aisle", foot, profile, Ground);
+        FormationPlacement Batch() => spatial
+            ? FormationPlacement.ForSpatial(world, [worker, worker], [new NavigationEndpoint(foot, "aisle")],
+                PathAlgorithm.AStar, Budget, table)
+            : FormationPlacement.ForTopDown(world, [Member(1), Member(2)], [Cell(7)], PathAlgorithm.AStar, Budget, table);
+
+        var first = Batch();
+        Assert.Equal(NavigationGuideStatus.Success, first.Advance(1));
+        Assert.True(table.TryReserve(first, 0, out var holder));
+        var blocked = Batch();
+        Assert.Equal(NavigationGuideStatus.Success, blocked.Advance(1));
+        Assert.Null(blocked.Assignments[0]);
+        Assert.Null(blocked.Assignments[1]);
+
+        holder.Dispose();
+        var reopened = Batch();
+        Assert.Equal(NavigationGuideStatus.Success, reopened.Advance(1));
+        Assert.Equal(0, reopened.Assignments[0]);
     }
 
     [Fact]
@@ -128,6 +161,45 @@ public sealed class FormationReservationTests
         Assert.Null(blocked.Assignments[0]);
         reservation.Dispose();
         Assert.Equal(NavigationGuideStatus.BudgetExceeded, Batch(!planarFirst, "hall", default).Advance(1));
+    }
+
+    [Fact]
+    public void DeferredPathingReset_BlocksNewClaimsButPreservesExistingHolders()
+    {
+        var d = TrailblazerWorldContextSettings.Default;
+        var settings = new TrailblazerWorldContextSettings(d.OperationLimits, d.MaintenanceBudget,
+            d.GuideSampleBudget, d.MovementGroupPadding, d.MaxIngressEntries, d.MaxIngressBytes,
+            d.MaxActiveSnapshots, d.MaxActiveSnapshotBytes, maxRetiredSnapshots: 0, maxRetiredSnapshotBytes: 0,
+            d.MaxPersistentGraphPages, d.MaxDynamicCellSlotsPerMap, d.MaxDynamicCellSlots, d.NavigationAreaCount,
+            d.MaxAreaPolicies, d.MaxAreaRulesPerPolicy, d.MaxAreaRules, d.MaxConcurrentSnapshotLeases, d.QueryLimits);
+        using var world = TrailblazerWorldContext.CreateOwned(settings: settings);
+        PublishAisle(world);
+        var table = new FormationReservations(world, 2);
+        var ready = FormationPlacement.ForTopDown(world, [Member(1), Member(2)], [Cell(4), Cell(5)],
+            PathAlgorithm.AStar, Budget, table);
+        Assert.Equal(NavigationGuideStatus.Success, ready.Advance(2));
+        Assert.True(table.TryReserve(ready, 0, out var held));
+        var pending = FormationPlacement.ForTopDown(world, [Member(3)], [Cell(4), Cell(6)],
+            PathAlgorithm.FlowField, Budget, table);
+        Assert.Equal(NavigationGuideStatus.Pending, pending.Advance(1));
+
+        // Keep the old graph physically alive while reset closes it to new work.
+        using (var reader = world.Pathing.TryAcquireNavigationGraph())
+        {
+            Assert.NotNull(reader);
+            world.Pathing.Reset();
+            Assert.False(table.TryReserve(ready, 1, out _));
+            Assert.Equal(NavigationGuideStatus.Stale, ready.Status);
+            Assert.Throws<InvalidOperationException>(() => ready.Assignments.ToArray());
+            Assert.Equal(NavigationGuideStatus.Stale, pending.Advance(1));
+            Assert.True(held.IsHeld);
+        }
+
+        world.Simulate();
+        world.LateSimulate();
+        Assert.Equal(NavigationGuideStatus.Stale, ready.Status);
+        Assert.True(held.IsHeld);
+        held.Dispose();
     }
 
     [Theory]

@@ -7,7 +7,7 @@ route. Run the same encounter with spatial walkers. Compare an exact goal
 with an arrival radius when the first unit stays at the destination.
 
 A formation offset is a preferred target. Multiple actors may choose the
-same place. [Deterministic Formation Placement](../2026-12-24-deterministic-formation-placement-plan.md)
+same place. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
 owns the separate question of when to assign distinct positions and how
 to handle a full formation. Ordinary movement groups remain usable alone.
 
@@ -596,7 +596,7 @@ Pages check verified 561 rendered pages and 36 required files.
 
 **Complete.** The host chooses a rally radius, a pursuit order or a
 specific station. A movement group shapes the journey. It does not
-allocate space. [Deterministic Formation Placement](../2026-12-24-deterministic-formation-placement-plan.md)
+allocate space. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
 owns capacity and distinct assignment. The [squad example](../../site/guides/Navigator.md#send-a-squad-through-a-gate)
 shows the existing choices.
 
@@ -651,7 +651,7 @@ row as Immediate A*, Scheduled A*, Immediate Flow and Scheduled Flow.
   the gate at leg end. All ten crossed each way with overlap allowed.
   With contact at most two crossed per leg. Immediate A* gave 1 / 1 / 0
   in both modes. A reachable point and a free approach are separate
-  requirements. [F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+  requirements. [F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
   owns larger crowds, alternate radii and moving objectives.
 
 ### Verify collision and recovery

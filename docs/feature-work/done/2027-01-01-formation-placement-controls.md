@@ -1,6 +1,6 @@
 # Formation placement controls
 
-[F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+[F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
 on Trailblazer `ab238102`, Windows x64, .NET 10.0.16. Use the
 [#081 source pins](benchmark-signal-evidence.md#crowd-baselines).
 We used disposable hosts against the pinned assemblies. Frames count
@@ -340,13 +340,12 @@ and the Gravitas pair and room controls. The top-down comparisons covered
 185,605 actor steps per integration path per profile. The extra public
 client, cold Flow walls, Gravitas scale and 46 additional top-down
 scale comparisons ran in Release only. Standalone and controller agreed
-in all 46, including the two-step Immediate cases. The full 64-step
-Immediate top-down run at 1,000, cross-OS replay and elapsed-time
-comparisons remain unverified.
+in all 46, including the two-step Immediate cases. See [F5](#f5-verification) for the later 64-step Immediate top-down
+run at 1,000, cross-OS replays and timing comparisons.
 
 ## Assignment and route handoff
 
-[F2](../2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls)
+[F2](2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls)
 used `b1532171` with its five CI pins on Windows x64, .NET 10.0.16.
 The two public examples ran in Release and ReleaseLean. A separate
 Release client ran them outside the friend assembly. The larger
@@ -590,7 +589,7 @@ shorten the row and separately test a smaller challenger. If a route
 exists but bodies overlap, retry with the next challenger. Even with
 the shortcut, 500 reachable and 500 disconnected stations in the same
 pattern would require 501,000 checks by count alone. This is an
-extrapolation. F5 should test cutoff policies and crowded alternatives.
+extrapolation. [F5](#scale-and-cutoffs) tested cutoffs and overlapping alternatives.
 
 ### One member type for both modes
 
@@ -649,8 +648,7 @@ also changed, so repeat with spatial A* first. Across four alternating
 pairs the first pass fell from 825 to 673 M cycles. During warmup the
 median of passes 2–21 rose from 162 to 171 M, yet the first 21 together
 fell from 4,981 to 4,624 M and all 40 from 6,556 to 6,111 M. Startup
-depends on the sequence. Recheck mixed first orders against the actual
-frame budget in F5. No NativeAOT timing inference.
+depends on the sequence. See [mixed first orders](#scale-and-cutoffs). No NativeAOT timing inference.
 
 Repeat the original 1,000 translated top-down orders and the ten-worker
 split aisle as correctness controls. The unified batch still needed
@@ -659,3 +657,258 @@ setup excluding the host array. Run the examples in a separate host
 with the public assemblies. Both acquisition modes and algorithms passed
 on .NET 10 against the Release and ReleaseLean builds of both target
 frameworks.
+
+## F5 verification
+
+Use `40fe84e1` with F5, the sibling pins there, Windows x64 .NET 10.0.16
+Release, six logical processors visible to .NET, default JIT and concurrent
+GC off in the timing hosts. Measure elapsed time and current-thread
+allocation. Timing screens preceded the last change to skip repeated
+checks of reserved posts. The timed trips began with empty tables.
+The final build reproduced the pair counts and gate outcomes.
+[Matched orders](#matched-orders) use the final build throughout.
+
+For the tracked assertions, set `UseLocalLsfStack=true` with matching
+siblings and repeat in ReleaseLean.
+
+```sh
+dotnet test tests/Trailblazer.Tests -c Release --filter "FullyQualifiedName~Formation|FullyQualifiedName~Station"
+```
+
+The timing and replay sweeps used disposable hosts. To repeat the scale
+and table probes, run a Release console against the same assemblies.
+For each case below use `ForTopDown` or `ForSpatial`, advance with the
+stated slice size, then call `TryReserve` for each non-null assignment.
+Dispose those handles before repeating on the same world. Use a fresh
+world per algorithm and dimension. Measure the first order separately.
+
+### A march with a narrow gate
+
+Repeat [existing offsets](#existing-offsets) with 64 reversed walkers,
+Immediate spatial Flow, Z = 5, 64 rays, default weights and countdown.
+Use group 7. For member i use j = 63 − i and offer a station at
+X = 12 + j % 8, Z = 1 + floor(j / 8), at goal height. Claim in member
+order in a 64-place table. For shared travel, replace the order at the
+first accepted X ≥ 11 with an ungrouped exact Flow trek from the current
+foot. Release at the end. Cap the trip at 2,048 frames.
+
+| Order | First / last start | Last arrival | Distinct finishes | Moving steps / holds | Overlap samples in transit / final pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Group only | 1 / 1 | 154 | 1 | 8,673 / 61 | 55,133 / 2,016 |
+| Individual from departure, Flow checks | 1 / 1 | 174 | 64 | 8,773 / 4 | 20,060 / 0 |
+| Shared then split, known posts or 64 checks up front | 1 / 1 | 165 | 64 | 8,304 / 51 | 25,415 / 0 |
+| Split after A* checks in two slices of 56 then 8 | 2 / 2 | 166 | 64 | 8,304 / 115 | 25,415 / 0 |
+| Split after four Flow checks per frame | 16 / 16 | 180 | 64 | 8,304 / 1,011 | 25,415 / 0 |
+
+All 64 reached legal finishes. Nobody went without a post in a placement
+run. Count overlapping pairs of unfinished walkers before each step.
+There was no collision solver here. The single-pass split finished
+50 frames before R2's historical 215 (50 of the 53 frames gained at
+162). Today's matched cost is 11 frames over 154.
+
+Discard the first trip and take medians of three Navigator trips per
+variant, four for the separate pacing sweep. Include placement, orders
+and accepted movement in the frame. A* storage is outside Flow counters.
+
+| Check and travel | Checks ms | Frame median / worst ms | Peak Flow entries | Flow builds during travel |
+| --- | ---: | ---: | ---: | ---: |
+| Group only | — | 0.87 / 14.52 | 1 | 8 |
+| Known posts, split | — | 0.83 / 16.40 | 1 | 8 |
+| Flow, individual | 73.28 | 0.49 / 147.45 | 128 | 64 |
+| Flow, split | 69.86 | 0.82 / 83.87 | 65 | 8 |
+| A*, split | 19.20 | 0.83 / 34.25 | 1 | 8 |
+| A*, split, 56 then 8 | 19.41 | 0.83 / 16.99 | 1 | 8 |
+| Flow, split, four per step | 71.64 | 0.84 / 19.77 | 65 | 8 |
+
+Flow checks allocated 959,896 B against 78,840 B for A*. Shared
+approaches peaked at 56 live Flow readers. Their Flow cache held
+19,256 B with A* proofs and 972,272 B with Flow proofs. The group
+recorded 109 travel hits and the split 99. Placement did not guarantee
+one field for the squad. Leave room for dispatch on the last slice.
+
+### Doorway dispatch with physical bodies
+
+Repeat the [contact controls](#contact-and-capacity) in the seven-
+and ten-place rooms with Immediate orders. Check one pair per call up
+to 128 before departure, A* first. Offer X = 14, 13, 12 in that order,
+Z = 4, 6, 5 in each column, then (11, 5). Omit X = 14 for seven.
+Use exact ungrouped treks. Keep all ten bodies in the simulation.
+Seven or ten checks assigned every post. The three unassigned workers
+stayed put. Compare the following starts using the same assignments.
+
+| Mode and travel | Posts | All sent together, arrived by 256 | Clipped proposals | Last arrival with doorway pacing |
+| --- | ---: | ---: | ---: | ---: |
+| Top-down A* or Flow | 7 | 5 | 426 | 199 |
+| Top-down A* or Flow | 10 | 10 | 0 | 314 |
+| Spatial A* | 7 | 5 | 429 | 188 |
+| Spatial Flow | 7 | 3 | 839 | 210 |
+| Spatial A* | 10 | 6 | 807 | 282 |
+| Spatial Flow | 10 | 7 | 614 | 323 |
+
+Giving all ten a common ungrouped radius-three Flow order produced
+one arrival per room and mode with peers enabled. Ignoring peers let
+every assigned walker reach its exact post. Kinematic contact callbacks
+were zero even when collision resolution clipped a step. Count accepted
+poses, strict overlaps and continuous collision iterations separately.
+
+Keep peer collisions enabled. Release one more walker after the previous
+accepted X reaches 10, the center of this doorway. All posts filled with
+zero clips, continuous collision iterations or sampled overlaps by frame
+323 of 540. Releasing at X = 8 left workers blocked. X = 9 filled all
+posts but allowed a spatial A* overlap. Waiting until each worker arrived
+also worked, taking up to 601 frames. The threshold belongs to this
+host and layout. No automatic queue or collision change follows.
+
+### Scale and cutoffs
+
+Repeat [the open floor](#one-member-type-for-both-modes) using Jump,
+radius ⅜, Solid. Wait 40 frames after publication. Use a square of
+4, 8 or 16 columns, row-major in reverse, with matching stations
+translated east by the column count plus two. For 1,000 workers use
+25 columns and 40 rows. Allocate a table of crew size before timing.
+Measure from Simulate through LateSimulate, including batch setup on
+the first step and all claims and releases on success. Exclude travel.
+For this screen allow 4 ms for placement in a 31.25 ms host frame.
+Use deterministic pair limits in simulation, never elapsed time.
+
+| Posts, all in one step | Top-down A* / Flow ms | Spatial A* / Flow ms |
+| ---: | ---: | ---: |
+| 16 | 0.37 / 0.61 | 1.08 / 1.03 |
+| 64 | 4.72 / 7.79 | 4.53 / 2.02 |
+| 256 | 70.92 / 76.39 | 24.85 / 520.78 |
+
+Medians of the final two passes in a warmed sweep. At 64 the first
+placement allowance misses came from doing the entire search batch
+at once. Four checks per frame brought the worst frame below 0.6 ms
+for each warmed case. At 256 spatial posts, repeat passes allocated
+792,064 B for A* and 6,605,248 B for Flow. Investigate field turnover
+and search independently in [#091](../benchmark-signal-hardening-backlog.md#trb-benchmark-091).
+
+First orders can miss the whole frame much earlier. In fresh processes
+checking four of 64 pairs per step with A* first, the slowest frame was
+67 ms top-down alone and 80 ms spatial alone. Running top-down then
+spatial gave 69 and 56 ms, reversing gave 81 and 50 ms. Single startup
+samples mix compilation with search. On `40fe84e1` the corresponding
+figures were 66, 79, 67 / 57 and 78 / 43 ms. Warm controls varied
+between processes. No general throughput improvement inferred.
+
+For 1,000 translated workers, stop after 16 slices of four. Both modes
+and algorithms returned Pending with no readable assignments. Spatial
+A* took 7.14 ms in total (0.67 ms worst), Flow 273 ms (21.27 ms worst).
+Restart top-down separately with 250 slices. All got posts. A* took
+947 ms total (3.75 typical, 7.01 worst) and Flow 858 ms (3.39 typical,
+6.19 worst). With **no translation**, eight checks per slice completed
+all 1,000 in both dimensions, worst frames below 3 ms. These are different
+workloads. The distant spatial case stopped at the host cutoff.
+
+### Claims and vacancies
+
+A 64-worker batch remained 11,080 B top-down and 11,056 B spatial.
+Top-down warm checks used 70,144 B for A* or 68,096 B for Flow, spatial
+resident hits 0 B. Reuse the table and handle array. Claiming and
+releasing all 64 allocated 0 B after warmup. For an isolated replacement,
+finish a local batch without a table, then hold its first 0, 1, 32 or
+63 assignments. Claim and release the last worker 2,000 times, including
+the last vacant slot at capacity 64. Tables of 64 and 4,096 cost 3,152
+and 196,688 B. A warm cycle took about 0.1 and 3 µs respectively.
+Skipping the empty suffix helped large tables in a short prototype
+but added 8 B per table. Recheck scattered vacancies and shrink cost
+before indexing [sparse tables](../benchmark-signal-hardening-backlog.md#trb-benchmark-092).
+
+The [split aisle](#placement-batch-checks) stayed at 60 checks and five
+assignments in both modes and algorithms. For ten reachable but
+overlapping choices, start all members at (1, 1) on three rows and
+offer (3, 1) through (7, 1) twice each, adjacent duplicates. One check
+per slice gave five assignments in 10 checks instead of 190 across all
+four cases. Exchanges preserve occupied positions. Equal physical
+dimensions keep the conflict permanent even if the occupant changes.
+
+On a top-down row of ten unique adjacent posts, radii ⅜, ½ and
+alternating ½ plus one raw unit with ⅜ let all ten work. At ½ plus
+one raw unit throughout, five got alternating posts. The same reduction
+from 190 to 10 cut warm A* checks from 208,240 to 10,960 B and Flow
+from 202,160 to 10,640 B. Mixed bodies still get a chance to fit.
+
+Keep native route limits. On that same three-row floor the spatial
+unit face admits radius ½. Adding one raw unit gave no assignments.
+An independent strict A* request to the first station returned NoPath,
+and the zero-distance nearest check returned InvalidEnd. The
+[spatial edge test](../../../src/Trailblazer/Pathing/Graph/Traversal/TraversalEvaluator.cs)
+checks the individual portal. Top-down can combine neighboring cells
+for clearance. Compare the same footprints wherever both can travel.
+
+Repeat the translated floor with all posts reserved in the same
+table by an earlier batch. At ten posts (four columns) the next ten
+members spent 100 pair credits before F5 and 10 after it. At 64 posts
+the count dropped from 4,096 to 64. Both modes and algorithms returned
+zero assignments. These checks already skipped route search. Closing
+a conflict also avoids repeating the reservation scan. A vacancy after
+a slice requires a new batch.
+
+### Matched orders
+
+Compare the same Windows Release host against `40fe84e1` and final F5
+in four alternating pairs of fresh launches, reversing the order twice.
+For each ten-worker case call `Advance(10)` each frame until complete.
+Take the median of passes 6–12 for duplicates and 6–32 for held posts,
+then the median across launches. Include reservation handoff and release
+on the final frame.
+
+| Posts | Top-down A* / Flow µs per order | Spatial A* / Flow µs per order |
+| --- | ---: | ---: |
+| Five duplicated | 2,688 → 143 / 3,637 → 190 | 2,065 → 114 / 2,954 → 158 |
+| Ten held | 23.8 → 3.5 / 22.9 → 3.5 | 9.2 → 2.2 / 9.1 → 2.2 |
+
+For the open 64-worker control use four checks per frame and compare
+the last 50 of 185 top-down orders and last 150 of 455 spatial orders.
+Median thread cycles in millions went from 16.58 to 16.61 and 17.74
+to 17.44 top-down (A* then Flow), 6.53 to 6.46 and 3.72 to 3.78
+spatial. Paired differences varied in direction. Allocation stayed flat.
+
+Spatial Flow still changed speed during warmup. Run it alone for
+1,300 orders in six pairs plus two same-build pairs. Across all eight
+launches per build, median cycles over the last 300 were 2.79 → 2.83 M.
+Extend to 3,100 orders in four more alternating pairs and compare the
+last 2,100. The median difference narrowed to 2.721 → 2.734 M cycles
+(758 → 762 µs), with two pairs faster and two slower. This cannot
+establish a steady regression or zero cost. Keep this resident case
+beside the displaced fields in [#091](../benchmark-signal-hardening-backlog.md#trb-benchmark-091).
+
+### Replay and adoption
+
+Run the [seven-post guide](../../site/guides/Navigator.md#assign-seven-stations-to-ten-workers)
+outside the library. Use the [aisle](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationAisle.cs)
+under the name mine. Give idle workers X = 9…0 and posts 17…11.
+Accept quarter steps. In both Windows profiles Immediate and Scheduled
+each took four slices to dispatch, filled all seven posts and kept
+the other three workers at their starting positions.
+
+In a separate public host, publish an L-shaped aisle from (0, 0) to (12, 0)
+then (12, 6). Start at X = 5, 2 and 0. Offer (12, 6) and (3, 0).
+Use two single-check slices, hold both posts and leave one waiter.
+Park the second actor, then walk the first to X = 6¼. Run live and
+from fresh checkpoints separately. On load initialize the shells in
+reverse, restore the actors and reprove the host order before admitting
+the waiter. Check the first accepted step reaches 6½. Vacate X = 3 by
+walking to 4, release the old handle, transfer the place to the waiter
+and dispose the old copy again. All three must finish at their own goals.
+
+Compare frame numbers, raw accepted coordinates, arrivals, assignments
+and held flags for each mode, algorithm and acquisition policy. Live
+runs matched across Windows and Linux x64 .NET 10 in both profiles.
+Restores agreed across platforms with JSON in both profiles and
+MemoryPack in Release. A restored Scheduled actor can take longer
+to reacquire than an uninterrupted one. The first
+positive step after load was on frame 2 top-down and 3 spatial, versus
+1 in Immediate. Both algorithms agreed within each case.
+
+Repeat the six spatial gate variants on both platforms with standalone
+modules and Navigator. Position traces and outcomes matched within
+each variant. Windows also repeated the 129 top-down pairs, 144 spatial
+room pairs, room variations, pursuit, stop distance and adapter contact
+controls in both profiles. The 48 additional top-down pairs covered
+624,875 actor steps per path and profile. In the [64-step control](#first-64-steps)
+at 1,000, 128 Immediate actors started with either algorithm. Scheduled
+started 66 with Flow and eight with A*. These test acquisition capacity
+without placement. No new claim about long-term starvation or physical
+enforcement follows from a start count.

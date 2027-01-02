@@ -22,8 +22,8 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Next up is [F5, verifying formation cost and adoption](2026-12-24-deterministic-formation-placement-plan.md#f5--verify-cost-parity-and-adoption).
-Squads can now hold stations across orders with a shared reservation table.
+[Formation placement measurements](benchmark-signal-hardening-backlog.md#trb-benchmark-091)
+put the cost of checking many distinct posts first in the performance queue.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)
 remains on the [release path](../RELEASING.md#branch-validation-and-dependency-order).
@@ -32,6 +32,9 @@ remains on the [release path](../RELEASING.md#branch-validation-and-dependency-o
 
 - [Experimental signals](benchmark-signal-hardening-backlog.md#experimental-signals)
   list the conditions for further scheduler, cache and recovery work.
+- [Automatic formation travel](done/2026-12-24-deterministic-formation-placement-plan.md#one-order-for-a-squad)
+  needs a host case for discovering passage width, yielding and reforming
+  without authored handoff points. Hosts can already assign separate posts.
 - [Top-down platforms](2026-12-20-top-down-platforms-plan.md) and
   [destination probes](2026-12-07-navigation-destination-probes-plan.md)
   remain planned separately. A placement probe cannot promise a route.

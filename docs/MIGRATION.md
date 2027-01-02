@@ -29,6 +29,12 @@ argument. Existing calls can omit it for batch-only assignment. To
 share one table and claim the assigned places explicitly. Reservations
 remain host-owned across saves.
 
+Replay placement orders with matching builds on every peer. Equal-sized
+crews now skip posts that stay blocked across exchanges, so `Advance`
+can succeed in an earlier frame. A deferred pathing reset makes the old
+batch stale immediately. Keep existing claims and rebuild the batch on
+the new graph before requesting more. Neither change alters save data.
+
 ### Check spatial footing at the Move limit
 
 `NavMotor.IsOnSlope(angle)` now stops at the same walkable cutoff as

@@ -43,7 +43,8 @@ public sealed class FormationReservations
     /// <summary>Tries to hold the space assigned to one member in a completed placement.</summary>
     /// <remarks>
     /// Use the original member index. Discard the placement if any captured actor moved or changed
-    /// permissions. A claim conveys no permission to travel.
+    /// permissions. A claim conveys no permission to travel. After a refusal, wait for a
+    /// vacancy or choose a different station. Rebuild stale placements before retrying.
     /// </remarks>
     /// <returns>False without changing any claim if the placement is incomplete, stale or from
     /// another world or table, the member has no station, the space is taken or the table is full.</returns>

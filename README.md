@@ -21,6 +21,8 @@ games and simulations. Plan routes, run a motor directly, or
   without a map or motor. On a route,
   [turn before moving](https://mrdav30.github.io/Trailblazer/guides/NavTurning.html#turn-before-moving)
   at each corner.
+- [Assign distinct workstations](https://mrdav30.github.io/Trailblazer/guides/Navigator.html#assign-seven-stations-to-ten-workers)
+  to a top-down or spatial squad.
 - Use your own collision resolver or connect Gravitas for 2D and 3D movement.
 
 ## Install

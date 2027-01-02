@@ -64,9 +64,22 @@ public sealed class SpatialStationAssignmentTests
             Assert.Equal(NavigationGuideStatus.Success, Probe(Query(0, stations[0], budget)));
             Assert.Equal(NavigationGuideStatus.NoPath, Probe(Query(1, stations[1], budget)));
 
-            int[] assigned = StationOrder.Assign(workers.Length, stations.Length, routeLimit: 4,
-                (actor, place) => Probe(Query(actor, stations[place], budget)));
-            Assert.Equal(new[] { 1, 0 }, assigned);
+            var placement = FormationPlacement.ForSpatial(context, [Member(0), Member(1)],
+                Array.ConvertAll(stations, foot => new NavigationEndpoint(foot, mapId)), algorithm, budget);
+            Assert.Equal(NavigationGuideStatus.Pending, placement.Advance(3));
+            Assert.Throws<InvalidOperationException>(() => placement.Assignments.ToArray());
+            Assert.Equal(NavigationGuideStatus.Success, placement.Advance(1));
+            var assigned = placement.Assignments;
+            Assert.Equal(new int?[] { 1, 0 }, assigned.ToArray());
+
+            // A duplicate near station looks free by index. Moving A there
+            // would overlap B. The exchange must continue to the far one.
+            var near = new NavigationEndpoint(stations[0], mapId);
+            var duplicate = FormationPlacement.ForSpatial(context, [Member(0), Member(1)],
+                [near, near, new NavigationEndpoint(stations[1], mapId)], algorithm, budget);
+            Assert.Equal(NavigationGuideStatus.Pending, duplicate.Advance(5));
+            Assert.Equal(NavigationGuideStatus.Success, duplicate.Advance(1));
+            Assert.Equal(new int?[] { 2, 0 }, duplicate.Assignments.ToArray());
 
             // Travel together first. The host holds the assignments outside the group.
             for (int i = 0; i < workers.Length; i++)
@@ -82,7 +95,7 @@ public sealed class SpatialStationAssignmentTests
             {
                 Assert.True(workers[i].FootPosition.X > Foot(1 - i).X);
                 Assert.True(workers[i].Steering!.IsInGroup);
-                workers[i].ApplyGuidedTrekRequest(Query(i, stations[assigned[i]], budget));
+                workers[i].ApplyGuidedTrekRequest(Query(i, stations[assigned[i]!.Value], budget));
                 Assert.False(workers[i].Steering!.IsInGroup);
             }
             for (int frame = 0; frame < 64 && !Array.TrueForAll(workers, w => w.Steering!.IsAtDestination); frame++)
@@ -126,6 +139,9 @@ public sealed class SpatialStationAssignmentTests
             worker.Steering.WaypointTolerance = Fixed64.Zero;
         }
 
+        FormationMember Member(int actor) => new(mapId, workers[actor].FootPosition,
+            workers[actor].NavigationProfile, policies[actor]);
+
         PathQuery Query(int actor, Vector3d station, NavigationWorkBudget limits, Fixed64? radius = null) => new(
             new NavigationEndpoint(workers[actor].FootPosition, mapId), new NavigationEndpoint(station, mapId),
             workers[actor].NavigationProfile, policies[actor], new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid),
@@ -153,6 +169,127 @@ public sealed class SpatialStationAssignmentTests
                 worker.LateSimulate();
             context.LateSimulate();
         }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void Station_MustCoincideWithTheGuideAnchor(PathAlgorithm algorithm)
+    {
+        using var world = PathTestFactory.CreateContextWithGrid();
+        var grid = world.World.ActiveGrids[0];
+        Assert.True(grid.Configuration.TryNormalize(out var binding));
+        var start = new VoxelIndex(3, 4, 4);
+        var end = new VoxelIndex(4, 4, 4);
+        var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        var map = new NavigationMapBuilder("lane", binding).AddCell(start, ground).AddCell(end, ground).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1), [new NavigationAreaRule(true, default)]);
+        GuidedPathTestScene.PublishMapAndPolicy(world, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        world.LateSimulate();
+        var origin = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, start), "lane");
+        var foot = GuidedPathTestScene.Anchor(binding, end);
+        var actor = new Steering.MockSteerAgent(origin.Position + Vector3d.Up * Fixed64.Quarter) { Size = Fixed64.Quarter };
+        var member = new FormationMember(origin.MapId, origin.Position, actor.NavigationProfile, policy.Key);
+        var budget = new NavigationWorkBudget(8192, 128, 128, 1024, 512, 0, 0, 0, 1024, 4096, 0);
+
+        // The first two requested points look well separated. Both guides would
+        // still end at the same cell anchor. Even a single raw unit matters.
+        NavigationEndpoint[] stations =
+        [
+            new(foot - Vector3d.Right * Fixed64.Quarter, "lane"),
+            new(foot + Vector3d.Right * Fixed64.Quarter, "lane"),
+            new(foot + Vector3d.Right * Fixed64.MinIncrement, "lane"),
+            new(foot, "lane")
+        ];
+        var batch = FormationPlacement.ForSpatial(world, [member, member], stations, algorithm, budget);
+        Assert.Equal(NavigationGuideStatus.Success, batch.Advance(16));
+        Assert.Equal(new int?[] { 3, null }, batch.Assignments.ToArray());
+        var query = new PathQuery(origin, stations[batch.Assignments[0]!.Value], actor.NavigationProfile, policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm, budget, allowTransitions: false);
+        var steering = new NavSteering(world);
+        try
+        {
+            steering.WaypointTolerance = Fixed64.Zero;
+            steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+            for (int i = 0; i < 12 && !steering.IsAtDestination; i++)
+            {
+                world.Simulate();
+                steering.Simulate(actor, out var action);
+                Assert.Null(action);
+                actor.Position += steering.SuggestDisplacement(Fixed64.Quarter);
+                world.LateSimulate();
+            }
+            Assert.True(steering.IsAtDestination);
+            Assert.Equal(foot, actor.Position - Vector3d.Up * actor.BodyShape.RootToFootOffsetY);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void SpatialStations_KeepDistinctFeetAlongZWithoutAMapFilter(PathAlgorithm algorithm)
+    {
+        using var world = PathTestFactory.CreateContextWithGrid();
+        Assert.True(world.World.ActiveGrids[0].Configuration.TryNormalize(out var binding));
+        var first = new VoxelIndex(4, 4, 3);
+        var second = new VoxelIndex(4, 4, 4);
+        var floor = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        var map = new NavigationMapBuilder("lane", binding).AddCell(first, floor).AddCell(second, floor).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1), [new NavigationAreaRule(true, default)]);
+        GuidedPathTestScene.PublishMapAndPolicy(world, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+
+        var a = GuidedPathTestScene.Anchor(binding, first);
+        var b = GuidedPathTestScene.Anchor(binding, second);
+        var point = new NavigationAgentProfile(new KinematicBodyShape(default, Fixed64.One, Fixed64.Half),
+            Fixed64.Quarter, Fixed64.Half, TraversalMedia.Solid, default);
+        FormationMember[] members = [new(null, a, point, policy.Key), new(null, b, point, policy.Key)];
+        NavigationEndpoint[] stations = [new(a), new(a), new(b)];
+        var budget = new NavigationWorkBudget(8192, 128, 128, 1024, 512, 0, 0, 0, 1024, 4096, 0);
+        var batch = FormationPlacement.ForSpatial(world, members, stations, algorithm, budget);
+        Assert.Equal(NavigationGuideStatus.Pending, batch.Advance(1));
+        Array.Clear(members);
+        Array.Clear(stations);
+        Assert.Equal(NavigationGuideStatus.Success, batch.Advance(2));
+        Assert.Equal(new int?[] { 0, 2 }, batch.Assignments.ToArray());
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void StackedStations_UseBodyHeightAboveTheFoot(bool lowerFirst, bool tangent)
+    {
+        using var world = PathTestFactory.CreateContextWithGrid();
+        Assert.True(world.World.ActiveGrids[0].Configuration.TryNormalize(out var binding));
+        var lower = new VoxelIndex(4, 4, 4);
+        var upper = new VoxelIndex(4, 5, 4);
+        var ground = new NavigationCell(TraversalMedia.Solid | TraversalMedia.Gas, default, default, default, Fixed64.One, Fixed64.Two);
+        var map = new NavigationMapBuilder("loft", binding).AddCell(lower, ground).AddCell(upper, ground).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1), [new NavigationAreaRule(true, default)]);
+        GuidedPathTestScene.PublishMapAndPolicy(world, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        var low = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, lower), "loft");
+        var high = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, upper), "loft");
+        var walker = new FormationMember(low.MapId, low.Position, PathTestFactory.DefaultNavigationProfile, policy.Key);
+        // A half-height flyer at the lower cell's volume anchor overlaps the walker.
+        // A walker standing on the next floor only touches its head.
+        if (!tangent)
+            high = new NavigationEndpoint(low.Position + Vector3d.Up * Fixed64.Quarter, "loft");
+        var other = tangent
+            ? new FormationMember(high.MapId, high.Position, PathTestFactory.DefaultNavigationProfile, policy.Key)
+            : new FormationMember(high.MapId, high.Position, new NavigationAgentProfile(
+                new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, default), default, default,
+                TraversalMedia.Gas, TraversalCapability.Fly), policy.Key, TraversalMedium.Gas);
+        NavigationEndpoint[] stations = lowerFirst ? [low, high] : [high, low];
+        FormationMember[] members = lowerFirst ? [walker, other] : [other, walker];
+        var budget = new NavigationWorkBudget(8192, 128, 128, 1024, 512, 0, 0, 0, 1024, 4096, 0);
+        var batch = FormationPlacement.ForSpatial(world, members, stations, PathAlgorithm.AStar, budget);
+        Assert.Equal(NavigationGuideStatus.Success, batch.Advance(4));
+        Assert.Equal(new int?[] { 0, tangent ? 1 : null }, batch.Assignments.ToArray());
     }
 
     private sealed class Worker(TrailblazerWorldContext world) : Navigator(world)

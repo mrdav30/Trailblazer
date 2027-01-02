@@ -1,0 +1,241 @@
+//=======================================================================
+// FormationPlacement.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using System;
+using FixedMathSharp;
+using Trailblazer.Pathing;
+
+namespace Trailblazer.Navigation;
+
+/// <summary>Assigns an ordered batch of members to distinct, reachable stations on one publication.</summary>
+/// <remarks>
+/// Create a batch with <see cref="ForTopDown"/> or <see cref="ForSpatial"/>.
+/// Call <see cref="Advance"/> on the simulation thread before issuing orders.
+/// Members and stations keep their input indices. The first reachable free station wins.
+/// A member who cannot take a free station may displace one earlier member to a free alternative.
+/// This bounded pass can leave feasible exchanges undiscovered. The host owns the resulting
+/// order, travel and physical occupancy. No place is reserved across batches.
+/// </remarks>
+public sealed partial class FormationPlacement
+{
+    private enum Search { Free, Occupied, Alternative }
+
+    private struct Station
+    {
+        public int Member;
+        public bool Taken;
+        public bool NoAlternative;
+    }
+
+    private readonly TrailblazerWorldContext _context;
+    private readonly (object Lifetime, ulong Reset, long Graph, long Spawn, uint Version, ulong Sequence) _snapshot;
+    private readonly FormationMember[] _members;
+    private readonly NavigationCellAddress[]? _cells;
+    private readonly NavigationEndpoint[]? _feet;
+    private readonly PathAlgorithm _algorithm;
+    private readonly NavigationWorkBudget _budget;
+    private readonly int?[] _assignments;
+    private readonly Station[] _stations;
+    private readonly Vector3d[]? _centers;
+    private NavigationGuideStatus _status = NavigationGuideStatus.Pending;
+    private int _member;
+    private int _firstFree;
+    private int _station;
+    private Search _search;
+    private int _occupied;
+
+    private FormationPlacement(TrailblazerWorldContext context, ReadOnlySpan<FormationMember> members,
+        PathAlgorithm algorithm, NavigationWorkBudget budget, NavigationCellAddress[]? cells = null,
+        NavigationEndpoint[]? feet = null)
+    {
+        TrailblazerWorldContext.ThrowIfUnusable(context);
+        ChronicleGuard.ThrowIfArgumentOutOfRange(algorithm is not PathAlgorithm.AStar and not PathAlgorithm.FlowField,
+            (int)algorithm, nameof(algorithm));
+        foreach (ref readonly var member in members)
+            ChronicleGuard.ThrowIfArgument(member.Medium == TraversalMedium.Unknown || member.IsSpatial != (feet != null),
+                nameof(members), "All members must be initialized and match the placement dimension.");
+
+        _context = context;
+        _snapshot = Snapshot();
+        _members = members.ToArray();
+        _cells = cells;
+        _feet = feet;
+        _algorithm = algorithm;
+        _budget = budget;
+        _assignments = new int?[members.Length];
+        _stations = new Station[cells?.Length ?? feet!.Length];
+        // A spatial station already contains its exact foot. For top-down
+        // store just the resolved centers we assign, even on a long station list.
+        if (cells != null)
+            _centers = new Vector3d[members.Length];
+    }
+
+    // Hold no graph, lease or worker between slices. A reset can reuse version numbers.
+    private (object, ulong, long, long, uint, ulong) Snapshot()
+    {
+        var world = _context.World;
+        return (_context.ClockLifetime, _context.WorldResetCount, _context.Pathing.NavigationGraphStore.Current.GraphVersion,
+            world.SpawnToken, world.Version, world.ChangeSequence);
+    }
+
+    /// <summary>Gets the batch status. A changed publication, raw world or context invalidates the whole batch.</summary>
+    public NavigationGuideStatus Status => _context.IsDisposed || !_context.World.IsActive || !_snapshot.Equals(Snapshot())
+        ? NavigationGuideStatus.Stale : _status;
+
+    /// <summary>Gets station indices in member order. Null means no assignment in this pass.</summary>
+    /// <remarks>Read on success. Copy indices into the host order before moving, and recheck final travel from accepted poses.</remarks>
+    /// <exception cref="InvalidOperationException">The batch has not succeeded on the current publication.</exception>
+    public ReadOnlySpan<int?> Assignments
+    {
+        get
+        {
+            ChronicleGuard.ThrowIfTrue(Status != NavigationGuideStatus.Success, message: "Finish placement before reading assignments.");
+            return _assignments;
+        }
+    }
+
+    /// <summary>Checks at most <paramref name="maxRouteChecks"/> member and station pairs synchronously.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The route limit is negative.</exception>
+    /// <returns>
+    /// Pending permits another slice. Success completes the pass, including any unassigned members.
+    /// Other results stop the batch without publishing assignments. Restart with fresh inputs.
+    /// Each check has its own query budget. This limit does not bound frame time.
+    /// </returns>
+    public NavigationGuideStatus Advance(int maxRouteChecks)
+    {
+        ChronicleGuard.ThrowIfArgumentOutOfRange(maxRouteChecks < 0, maxRouteChecks, nameof(maxRouteChecks));
+        var status = Status;
+        if (status != NavigationGuideStatus.Pending)
+            return status;
+
+        while (_member < _assignments.Length && _firstFree < _stations.Length)
+        {
+            if (!FindCandidate())
+            {
+                FinishScan();
+                continue;
+            }
+            if (maxRouteChecks == 0)
+                return NavigationGuideStatus.Pending;
+
+            maxRouteChecks--;
+            status = CheckCandidate();
+            if (status != NavigationGuideStatus.Success)
+                return _status = status;
+        }
+
+        _status = NavigationGuideStatus.Success;
+        return Status;
+    }
+
+    private NavigationGuideStatus CheckCandidate()
+    {
+        int actor = _search == Search.Alternative ? _stations[_occupied].Member : _member;
+        var status = _cells != null
+            ? CheckTopDown(_members[actor], _cells[_station], out var position)
+            : CheckSpatial(_members[actor], _feet![_station], out position);
+        if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.InvalidEnd or NavigationGuideStatus.NoPath))
+            return status;
+
+        // A route exists. A different challenger could fit even if this one cannot.
+        if (status == NavigationGuideStatus.Success && _search == Search.Alternative)
+            _stations[_occupied].NoAlternative = false;
+        if (status == NavigationGuideStatus.Success && Fits(actor, position))
+            Accept(actor, position);
+        else
+            _station++;
+        return NavigationGuideStatus.Success;
+    }
+
+    private bool FindCandidate()
+    {
+        bool occupied = _search == Search.Occupied;
+        while (_station < _stations.Length)
+        {
+            ref readonly var place = ref _stations[_station];
+            if (occupied ? place.Taken && !place.NoAlternative : !place.Taken)
+                return true;
+            _station++;
+        }
+        return false;
+    }
+
+    private void FinishScan()
+    {
+        // Free search failed. Try occupied places in authored order, resuming
+        // after the challenged place if its owner cannot move elsewhere.
+        if (_search == Search.Occupied)
+            NextMember();
+        else
+        {
+            _station = _search == Search.Free ? 0 : _occupied + 1;
+            _search = Search.Occupied;
+        }
+    }
+
+    // Both members of an exchange must use the same station position.
+    // The owner keeps it until the alternative has passed every check.
+    private Vector3d AssignedPosition(int actor, int station) =>
+        _feet != null ? _feet[station].Position : _centers![actor];
+
+    private bool Fits(int actor, in Vector3d position)
+    {
+        ref readonly var candidate = ref _members[actor];
+        if (_search == Search.Alternative
+            && candidate.Overlaps(position, _members[_member], AssignedPosition(actor, _occupied)))
+            return false;
+
+        for (int i = 0; i < _member; i++)
+        {
+            // Omit the displaced body on both sides of a proposed exchange.
+            if (i == actor || _assignments[i] is not int place || place == _station)
+                continue;
+
+            if (candidate.Overlaps(position, _members[i], AssignedPosition(i, place)))
+                return false;
+        }
+        return true;
+    }
+
+    private void Accept(int actor, in Vector3d position)
+    {
+        if (_search == Search.Occupied)
+        {
+            _occupied = _station;
+            // Free places only disappear. If every alternative misses on this
+            // publication, later challengers cannot move this owner either.
+            _stations[_occupied].NoAlternative = true;
+            _search = Search.Alternative;
+            _station = _firstFree;
+            return;
+        }
+
+        // Neither side changes until both routes and both new footprints fit.
+        if (_search == Search.Alternative)
+            Assign(_member, _occupied, AssignedPosition(actor, _occupied));
+        Assign(actor, _station, position);
+        // Exchanges never free an earlier slot.
+        while (_firstFree < _stations.Length && _stations[_firstFree].Taken)
+            _firstFree++;
+        NextMember();
+    }
+
+    private void Assign(int actor, int station, in Vector3d position)
+    {
+        _assignments[actor] = station;
+        _stations[station] = new Station { Member = actor, Taken = true };
+        if (_centers != null)
+            _centers[actor] = position;
+    }
+
+    private void NextMember()
+    {
+        _member++;
+        _station = _firstFree;
+        _search = Search.Free;
+    }
+}

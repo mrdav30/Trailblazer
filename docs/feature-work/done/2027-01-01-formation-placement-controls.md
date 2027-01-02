@@ -370,8 +370,9 @@ from submission. Synchronous route checks happen before step one.
   Each check releases its lease. Neither a legal endpoint nor an earlier
   route check guarantees that the final order will succeed.
 
-[The host](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationOrder.cs)
-supplies stable orders and mutually clear places. It tries one exchange
+The [original host policy](https://github.com/mrdav30/Trailblazer/blob/29f16434c01dd6088d142d5dee77640d1f57e540/tests/Trailblazer.Tests/Navigation/MovementGroups/StationOrder.cs)
+used stable orders and mutually clear places. The examples now exercise
+[the shared batch](../../../src/Trailblazer/Navigation/Formation/FormationPlacement.cs). It tries one exchange
 before moving anyone. A longer chain could still work. Treat exhausted
 proof work as undecided. Both examples check Immediate and Scheduled
 A* and Flow. Group 7 applies during the approach. Individual final orders
@@ -547,3 +548,114 @@ coordinates. The 8 × 8 actor control used 502 sweeps in every case.
 At 32 pages each lane needs 1,088 additional bytes of array contents.
 See [the follow-up comparison](benchmark-signal-evidence.md#wider-planar-orders)
 for larger floors, storage limits and collisions beyond capacity.
+
+## Placement batch checks
+
+Use the same open floors and budget as [the preflight](#check-route-costs-before-assigning-a-crowd).
+Pass the starts and translated stations in matching order to
+`FormationPlacement.ForTopDown`. Advance one pair at a time. Each member
+got its own index in one check. The first prototype acquired and disposed
+a guide per check. The next version stopped after search and snapshot
+validation before publishing or copying a route. These results precede
+the [shared member](#one-member-type-for-both-modes) revision.
+
+On Windows x64, .NET 10 Release with the pinned siblings, run two fresh
+processes per version in alternating order (F3, prototype, prototype,
+F3). In each process run 64 then 1,000, A* before Flow, each in a fresh
+world. Create three batches per world. Measure setup separately and
+compare current-thread allocations during the last two passes.
+
+| Members | Batch setup, both versions | A* checks, guide → proof | Flow checks, guide → proof |
+| ---: | ---: | ---: | ---: |
+| 64 | 12,216 B | 141,824 → 70,144 B | 139,776 → 68,096 B |
+| 1,000 | 184,440 B | 3,168,000 → 1,096,000 B | 3,136,000 → 1,064,000 B |
+
+First passes on the larger floor used 1,108,024 B for A* and
+1,076,024 B for Flow. Warm median time for the 1,000 checks was
+837 → 836 ms and 781 → 787 ms respectively. The ranges overlapped.
+The saving is in allocation. Spread checks over frames and cap the
+total work before submission. These timings exclude travel.
+
+**Split aisle.** On one row of 22 cells remove X = 16. Use starts
+9 through 0 and stations 11–15 then 17–21. Five members got places.
+Each waiter used five checks on the far side. Previously each also
+challenged all five owners and repeated their failed searches. Once
+an owner has no route to any free place, later members can skip that
+challenge because free places only disappear. Both algorithms went
+from 180 checks to 60 with the same 2,280 B setup at that stage. Warm allocations
+fell from 197,280 to 65,760 B for A* and 191,520 to 63,840 B for Flow.
+
+The [regressions](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/TopDownStationOrderTests.cs)
+shorten the row and separately test a smaller challenger. If a route
+exists but bodies overlap, retry with the next challenger. Even with
+the shortcut, 500 reachable and 500 disconnected stations in the same
+pattern would require 501,000 checks by count alone. This is an
+extrapolation. F5 should test cutoff policies and crowded alternatives.
+
+### One member type for both modes
+
+Compare the two F3 inputs with the shared
+[`FormationMember`](../../../src/Trailblazer/Navigation/Formation/FormationMember.cs)
+on the same `af701405` base. The original batch copied the native crew
+and station spans into a captured probe and stored a 40 B footprint per
+member. The shared snapshot keeps body dimensions once. Keep the exact
+spatial station feet and store resolved top-down centers only for crew
+slots. An alternative stored a resolved position for every top-down
+candidate. It cost another 24 B per extra station on long lists.
+
+Use the open floor and profile above, creating a separate world for
+each dimension and algorithm. For spatial use the same ground cells
+without the planar layer, feet at prism bottoms, height 1, root offset
+½ and zero step and drop. On the 8 × 8 order translate stations ten
+cells. On 25 × 40 give each worker its own start to stress overlap
+checks separately from distance. Keep the station list, rebuild the
+crew array and batch each pass, and call `Advance(1)` through success.
+Require one check and the matching station index per member.
+
+| Crew | Top-down setup | Spatial setup |
+| ---: | ---: | ---: |
+| 64 | 18,896 → 17,744 B | 22,480 → 17,720 B |
+| 1,000 | 288,464 → 272,336 B | 344,464 → 272,312 B |
+
+Setup includes the caller's array this time. Its elements went from
+104 B top-down and 120 B spatial to 104 B in both. Warm search
+allocations matched for both algorithms at both sizes. The 64 spatial
+checks hit cache and allocated 0 B. At 1,000 the spatial checks still
+allocated 981,120 B for A* and 1,013,440 B for Flow.
+
+For each size use three fresh process pairs with alternating launch
+order, Windows x64 .NET 10.0.16 default JIT, six logical processors
+reported to .NET, concurrent GC off. Run top-down then spatial A*,
+then top-down and spatial Flow. Sum thread cycles for construction
+and checks, excluding the fixture and assertions. Compare medians
+over the last 100 of 390 passes at 64, last 20 of 62 at 1,000, then
+take the median of the three launches. Every index matched.
+
+| Mode | 64 members, M cycles | 1,000 members at their stations, M cycles |
+| --- | ---: | ---: |
+| Top-down A* | 16.61 → 16.22 | 41.68 → 33.15 |
+| Top-down Flow | 16.89 → 16.82 | 41.85 → 33.57 |
+| Spatial A* | 3.71 → 3.46 | 64.34 → 55.62 |
+| Spatial Flow | 2.70 → 2.61 | 94.01 → 85.33 |
+
+The smaller controls varied between launches. The large case checks
+499,500 pairs of footprints. Test separation along X and Z before
+comparing exact squared distances with FixedMathSharp. A station
+still requires a route check. These are placement costs only.
+
+**Startup control.** The first 1,000-member spatial A* pass after
+top-down cost 422 → 434 M cycles. The preceding top-down pass series
+also changed, so repeat with spatial A* first. Across four alternating
+pairs the first pass fell from 825 to 673 M cycles. During warmup the
+median of passes 2–21 rose from 162 to 171 M, yet the first 21 together
+fell from 4,981 to 4,624 M and all 40 from 6,556 to 6,111 M. Startup
+depends on the sequence. Recheck mixed first orders against the actual
+frame budget in F5. No NativeAOT timing inference.
+
+Repeat the original 1,000 translated top-down orders and the ten-worker
+split aisle as correctness controls. The unified batch still needed
+1,000 and 60 checks respectively, with 168,312 B and 1,992 B of batch
+setup excluding the host array. Run the examples in a separate host
+with the public assemblies. Both acquisition modes and algorithms passed
+on .NET 10 against the Release and ReleaseLean builds of both target
+frameworks.

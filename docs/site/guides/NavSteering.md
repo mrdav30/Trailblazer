@@ -920,6 +920,53 @@ forces. These raw samples use the velocity direction, can grow in overlap
 and still respond to a body directly behind. Applying one to a guided step
 would scan twice and add a second, potentially different adjustment.
 
+### Choose distinct stations
+
+| Order | What to use |
+| --- | --- |
+| Chase a moving target | Keep a shared objective. Update it when the host decides the target has moved enough. |
+| Gather in an area | Use an arrival radius. Several actors can finish at the same point. |
+| Staff a mine or hold a line | [Assign distinct stations](Navigator.md#assign-seven-stations-to-ten-workers) before choosing how to travel. |
+
+`FormationPlacement` works without a controller or group. Build each
+`FormationMember` from a map ID, accepted center or foot, the matching
+profile, policy and current medium. Keep one dimension per batch.
+The batch rejects mixed or uninitialized members before searching.
+
+Keep member and station arrays in stable order. For ranks, pair the
+front file with its intended posts first. For a narrow aisle, fill the far end first.
+The batch copies both inputs. Keep the same index mapping in host code.
+
+- **Choice.** Each member tries free stations in order. If none fits,
+  the batch tries moving one earlier member to a free alternative. Both
+  routes and footprints must fit before either assignment changes.
+  Bodies may touch. A null index means this pass found no place for
+  that member. Longer exchanges or a different order might still work.
+- **Geometry.** Top-down checks cell centers on the published plane.
+  Spatial checks exact foot anchors, using zero resolution distance
+  to skip off-center points even when their cell is reachable. It
+  compares horizontal radii only where body heights overlap. Use the
+  same medium for the whole route. Side-view and action routes are
+  outside this operation.
+- **Pacing.** `Advance` checks pairs synchronously even if the later
+  trek is Scheduled. Each pair can require a full search. Limit both
+  checks per step and total attempts for the order. If many places
+  are unreachable, stop and revise the list. A spatial check briefly
+  needs a guide reader and can spend an extra ray checking the anchor.
+  Its cache key differs from a later strict trek. Top-down checks use
+  search workspace without retaining a guide.
+- **Results.** Resume only on `Pending`. Read `Assignments` only on
+  `Success`. A stale map, unavailable reader or exhausted query
+  budget stops the batch. Restart from current poses and permissions
+  after resolving the cause. If members move or change profile during
+  the pass, discard their old batch.
+
+An assignment belongs to this batch. It creates no physical obstacle,
+cross-order reservation or saved record. Keep ownership in host code.
+The same index works with standalone steering and either Navigator.
+The final trek checks current conditions again, including the approach
+from a top-down position between centers.
+
 ### Keep the group current
 
 For separation, alignment and cohesion, give actors active treks with the

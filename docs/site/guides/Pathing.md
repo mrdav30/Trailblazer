@@ -59,12 +59,16 @@ use world X/Z distance from the destination cell center. For a side-view Solid
 goal with authored support, the origin is the canonical capsule anchor above
 that support. A planar candidate must admit the requested destination medium.
 
-`NavigationEndpoint` supports:
+Choose how a `NavigationEndpoint` resolves.
 
-- `EndpointResolutionPolicy.Strict` for the requested point only;
-- `EndpointResolutionPolicy.NearestNavigable` with an explicit maximum
-  resolution distance;
-- an optional stable map ID filter.
+- `EndpointResolutionPolicy.Strict` looks up the cell at the requested point.
+- `EndpointResolutionPolicy.NearestNavigable` limits the distance to a
+  navigable anchor.
+- An optional stable map ID filters eligible maps.
+
+A spatial guide can finish at the cell's foot anchor. For
+[distinct stations](NavSteering.md#choose-distinct-stations), placement
+checks that the anchor coincides with the requested foot.
 
 For positive spatial arrival radii, the radius supplies the destination search
 bounds and the destination map filter still applies. The start continues to use

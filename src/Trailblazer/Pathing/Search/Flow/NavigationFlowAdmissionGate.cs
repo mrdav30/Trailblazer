@@ -126,7 +126,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
     internal NavigationGuideStatus FindPlanar(GridWorld world, in NavigationPlanarRouteRequest request,
         Span<NavigationCellAddress> route, out int count, out Fixed64 cost,
         NavigationAStarPayloadCache? retention, out (NavigationAStarGuideLease? Lease, long BlockedBytes) result,
-        in NavigationAgentProfile2D sideViewProfile = default)
+        in NavigationAgentProfile2D sideViewProfile = default, bool proofOnly = false)
     {
         count = 0;
         cost = default;
@@ -142,7 +142,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         try
         {
             return NavigationPlanarRouteWork.Find(world, _store, request, null, null,
-                query.Workspace, route, out count, out cost, retention, out result, sideViewProfile);
+                query.Workspace, route, out count, out cost, retention, out result, sideViewProfile, proofOnly);
         }
         finally
         {

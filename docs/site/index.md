@@ -65,6 +65,9 @@ in top-down, side-view, or spatial simulations. Add
 face the direction a body actually moved after a collision. On a route,
 [turn before moving](guides/NavTurning.md#turn-before-moving) at each corner.
 
+For a squad, [travel together and assign separate posts](guides/Navigator.md#assign-seven-stations-to-ten-workers)
+with optional <xref:Trailblazer.Navigation.FormationPlacement>.
+
 ## Package family
 
 All packages target .NET Standard 2.1 and .NET 10. Choose one profile for all

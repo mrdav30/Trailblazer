@@ -268,17 +268,17 @@ wait for a fresh instruction before trying to complete it.
 
 ## Send a squad through a gate
 
-Ten actors can share a route through a gap even if only one fits at the
-flag. Give them the same group ID for the journey. Choose the order by
-what counts as success.
+Ten actors can move through the same gap even if only one fits at
+the flag. A group ID coordinates local steering. Each actor still needs
+guidance. Choose the order by what counts as success.
 
 - **Touch a switch.** Use an exact, ungrouped order for the actor that must
   stand there. If it stays, later actors can keep pushing against it.
 - **Rally near the flag.** Give each actor a positive `arrivalRadius`. A
   reachable approach can work even when the flag itself is blocked. A
   narrow entrance can still keep part of the squad outside the circle.
-- **Guard separate posts.** Assign distinct reachable destinations in
-  host code. A group ID alone reserves no space.
+- **Guard separate posts.** [Assign each guard a station](#assign-seven-stations-to-ten-workers).
+  A group ID alone reserves no space.
 
 This excerpt assumes initialized top-down controllers with steering and
 motor, a published destination and policy, and an array in stable actor
@@ -309,6 +309,82 @@ pose, including stationary ones. If the leader blocks the gate, the host
 can move it on, retarget the followers or stop them. Check
 [step outcomes](NavSteering.md#read-the-result-of-a-step) before deciding
 to replace a route.
+
+### Assign seven stations to ten workers
+
+If anywhere near the mine will do, use the rally order above. If seven
+workers need seven different stations, use `FormationPlacement` once
+for the order. The other three can wait without piling up at the door.
+
+In this top-down excerpt, `crew` is an array of ten steering-enabled
+Navigators in queue order. The host supplies seven published
+`NavigationCellAddress` values in `stations`, farthest into the mine
+first. Capture the members once, before anyone moves.
+
+```csharp
+var members = Array.ConvertAll(crew, w => new FormationMember(
+    "mine", w.Pose.Center, w.NavigationProfile, policy, w.CurrentMedium));
+var placement = FormationPlacement.ForTopDown(
+    context, members, stations, PathAlgorithm.FlowField, budget);
+```
+
+Call this host function once per fixed step until it returns true.
+Keep the same batch between calls. Each call checks up to two pairs.
+Set a limit on the number of slices for the order. If it expires,
+discard the batch and reconsider the list. The host callbacks decide
+what to do on failure or when a worker has no place.
+
+```csharp
+bool TryDispatch()
+{
+    var status = placement.Advance(maxRouteChecks: 2);
+    if (status == NavigationGuideStatus.Pending)
+        return false;
+    if (status != NavigationGuideStatus.Success)
+    {
+        ReportPlacementFailure(status);
+        return true;
+    }
+
+    var assigned = placement.Assignments;
+    for (int i = 0; i < crew.Length; i++)
+    {
+        if (assigned[i] is not int station)
+        {
+            WaitForWork(crew[i]);
+            continue;
+        }
+        var result = crew[i].ApplyGuidedTrekRequest(
+            stations[station], policy, PathAlgorithm.FlowField, budget);
+        if (result is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
+            ReportRefusal(crew[i], result);
+    }
+    return true;
+}
+```
+
+For a long march, copy the indices into the squad order instead.
+Keep a shared objective through the gate. Once each worker clears it,
+issue that worker's exact trek from the accepted pose, without a group
+ID or arrival radius. A new Scheduled order can still fail after
+replacing the shared route. Keep the intended station until the host
+decides what to do. Confirm actual arrival from accepted movement.
+
+For spatial workers, capture the accepted foot. The profile supplies
+the body dimensions. Here the crew walks on Solid ground, the default
+medium. Pass the current medium explicitly for swimmers or flyers.
+Use strict `NavigationEndpoint` values for the station feet.
+
+```csharp
+var members = Array.ConvertAll(crew, w => new FormationMember(
+    "mine", w.FootPosition, w.NavigationProfile, policy));
+var placement = FormationPlacement.ForSpatial(
+    context, members, stations, PathAlgorithm.FlowField, budget);
+```
+
+Use the same `Advance` loop and pass each assigned endpoint as the end
+of that worker's usual `PathQuery`. See [how placement chooses a station](NavSteering.md#choose-distinct-stations)
+for limits and retries.
 
 ## Top-down Navigator2D
 

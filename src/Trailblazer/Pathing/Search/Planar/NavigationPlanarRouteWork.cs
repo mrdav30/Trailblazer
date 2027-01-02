@@ -98,7 +98,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         in NavigationPlanarRouteRequest request, NavigationAStarWorkspace? aStar, NavigationRayWork? ray,
         NavigationFlowFieldWorkspace? flow, Span<NavigationCellAddress> route, out int count, out Fixed64 cost,
         NavigationAStarPayloadCache? retention, out (NavigationAStarGuideLease? Lease, long BlockedBytes) result,
-        in NavigationAgentProfile2D sideViewProfile = default)
+        in NavigationAgentProfile2D sideViewProfile = default, bool proofOnly = false)
     {
         count = 0;
         cost = default;
@@ -115,6 +115,9 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         }
         if (work.Status != NavigationGuideStatus.Success)
             return work.Status;
+        // Placement needs a current proof, with no copied route or retained guide.
+        if (proofOnly)
+            return work.ResolveSnapshotStatus(NavigationGuideStatus.Success);
         if (retention != null)
         {
             var unlimited = new NavigationAcquisitionSlice(int.MaxValue, int.MaxValue, int.MaxValue);

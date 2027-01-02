@@ -24,6 +24,9 @@ Use [local steering](../guides/NavSteering.md#movement-groups) for avoidance
 or group movement. Top-down sessions start with zero weights. Assign
 `GroupBehaviorWeights.Default` to use the spatial mix.
 
+For exclusive destinations, [assign distinct stations](../guides/NavSteering.md#choose-distinct-stations)
+with `FormationPlacement` before issuing the final orders.
+
 [Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
 through `PlanarMovement.Simulate` or `SpatialMovement.Simulate`. Use
 `MotionAcceptance.Classify` or a controller’s `LastStepOutcome` to distinguish

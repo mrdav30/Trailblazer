@@ -90,7 +90,7 @@ keeping existing trek defaults.
 
 ## F2 — Prove assignment with public calls
 
-**Measured on 2027-01-01. Review before F3.** A host can choose a
+**Measured on 2027-01-01. Reviewed before F3.** A host can choose a
 place before departure and wait until there is room to approach it.
 No new runtime API was needed to prove the handoff. See the
 [public examples and replay controls](done/2027-01-01-formation-placement-controls.md#assignment-and-route-handoff).
@@ -136,7 +136,7 @@ Leave automatic regrouping out of pursuit and ordinary group orders.
 
 ### Decision for F3
 
-Recommend an opt-in standalone assignment batch over authored places.
+We chose an opt-in standalone assignment batch over authored places.
 Keep the first operation small. Share stable ownership and bounded
 reassignment across top-down and spatial. Let each native path check
 the resolved cell or foot, layer, traversal, clearance and policy.
@@ -159,36 +159,52 @@ of scope.
 
 ## F3 — Make distinct placement optional and discoverable
 
-Prototype one standalone operation for a batch and one way to use it with
-either Navigator. Keep normal trek calls unchanged. Show the common rally
-and the seven-station order side by side. A reader should be able to issue
-either without reaching through steering or configuring a motor.
+**Implemented on 2027-01-01.** Use [one ordered batch](../site/guides/NavSteering.md#choose-distinct-stations)
+for exclusive posts. Keep the ordinary rally or pursuit order for a
+horde. The [seven-station example](../site/guides/Navigator.md#assign-seven-stations-to-ten-workers)
+leaves three workers waiting. Both Navigators and standalone steering
+accept the selected destinations directly. No controller flag or
+additional trek overload is needed.
 
-- Start with the shared assignment rules from F2 and native geometry in
-  each dimension. Let the host specify the permitted area or supply ordered
-  places. Compare nearest available with preserving current offsets. Add
-  public options only for materially different outcomes.
-- Return stable per-actor results. With seven usable places, offer seven
-  assignments and identify the three unassigned actors. Never send those
-  three toward the occupied center. Let the host wait, cancel, issue a new
-  order or explicitly enlarge the area. Never report full capacity for an
-  incomplete search, pending proof, stale publication or exhausted budget.
-- Decide whether a convenience call earns its place by implementing both
-  direct and controller examples. Reject duplicate overloads, per-agent
-  flags and mandatory reservation state for callers who never opt in.
+- Capture each `FormationMember` from its map, accepted center or foot,
+  matching profile, policy and medium. `FormationPlacement.ForTopDown`
+  and `ForSpatial` reject mixed batches before any route check. Each
+  copies the crew and its ordered places. Prefer the authored order.
+  F2's nearest-first march lost ranks. A worker can move one previous
+  owner to a free alternative if both routes and footprints fit.
+  A missed assignment does not prove that every arrangement would fail.
+- Top-down checks centers on the published plane. Spatial checks exact
+  foot anchors. Two different points in one cell can resolve to the
+  same guide endpoint. Reject even a one-raw-unit mismatch. Allow bodies
+  to touch and check vertical separation before comparing spatial radii.
+  Keep side-view, medium changes and action routes outside this pass.
+- `Advance` limits synchronous route checks. Resume on `Pending`.
+  Read the station indices only on `Success`. A changed world, failed
+  proof budget or unavailable reader exposes no partial assignment.
+  Drop the batch if a captured actor changes. The host owns the order
+  and rechecks final travel from accepted poses.
+- The [placement controls](done/2027-01-01-formation-placement-controls.md#placement-batch-checks)
+  cover a split aisle and a 1,000-member order. Skipping exhausted
+  exchanges cut the aisle from 180 checks to 60. Even one successful
+  check per worker is expensive at scale. Bound the whole order too.
 
 ## F4 — Keep assignments valid through change
 
-Test the proposed lifetime before committing the contract. Hold a place
-through arrival while the order owns it. Release on explicit departure,
-successful replacement or teardown. Define whether leaving a movement
+Start from F3's batch-local indices. A successful pass currently
+creates no claim against a competing order. Test the proposed lifetime
+before committing the contract. Hold a place through arrival while
+the order owns it. Release on explicit departure, successful
+replacement or teardown. Define whether leaving a movement
 group ends the order. A reservation must not act as a physical obstacle.
 
 - With three waiting workers, free one station. Admit one eligible waiter
   in a documented order, once the place is physically usable. Repeat with
   reversed registration, cancellation, a stale release and two competing
   squads. Scope claims to the correct world and physical space.
-- Refuse a replacement without losing the prior order, lease or claims.
+- Preserve the prior order, lease and claims on refusal. Distinguish
+  refusal at submission from a later Scheduled failure after the shared
+  route has retired. Check how the host can continue or recover in both
+  modes without promising an atomic swap.
   Recheck a changed map, lost permission, displaced actor or invalidated
   route. Never reuse a proof for another body or silently advance an action.
 - Checkpoint while approaching, waiting and occupying a place. Decide
@@ -205,7 +221,13 @@ Compare assignments, workers without a place, distinct legal finishes,
 accepted spacing, field sharing and last arrival against frame 154.
 Report how much of R2's historical 215 → 162 gain survives as well.
 
-Bound candidate generation,
+Repeat the [split aisle](done/2027-01-01-formation-placement-controls.md#placement-batch-checks)
+with half the stations unreachable, then with overlapping but reachable
+stations. Vary actor size and compare total route checks, occupied
+station scans and spatial reader pressure. Compare first orders in
+both dimensional orders and in isolation, following the
+[shared member measurements](done/2027-01-01-formation-placement-controls.md#one-member-type-for-both-modes).
+Test a host cutoff before running a large order to completion. Bound candidate generation,
 route proofs, reassignment and retries explicitly. Avoid an all-pairs path
 search or a complete reassignment on every frame. Measure setup, first
 assignment, replacement, release, warm allocations, retained bytes and

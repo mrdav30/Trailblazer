@@ -2,6 +2,134 @@
 
 Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
+## Wider planar orders
+
+Reopened [#090](../benchmark-signal-hardening-backlog.md#trb-benchmark-090)
+after [F2](2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd).
+Compare `29f16434` and the fix on Windows x64, .NET 10.0.16, default JIT,
+Release, four logical processors reported to the runtime. Use the same
+[develop pins](../../../.github/workflows/build-and-test.yml) for both
+builds. The public clients checked module IDs and the sibling DLL hashes
+matched. These are serial route batches, before walker movement.
+Do not use their elapsed times as frame budgets.
+
+### Why the sweeps repeated
+
+On the 52 × 40 floor the old table mapped slots 0, 1,024 and 2,048 to
+one page. A four-way simulation with the same storage and round-robin
+replacement increased A* misses to 3,549,164. Simply doubling the
+table to 32 pages cut A* sweeps to 8,018, but Flow still made 11,756.
+A fixed 17-page packed table solved this floor. On the 82 × 64 floor
+the same table took 1.19 s for Flow versus 0.15 s with adaptive sizing
+in screening.
+
+Keep the [per-lane table](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarEdgeCache.cs)
+lazy. Pack two four-direction rectangular masks per byte. Hex keeps
+one byte for six directions. The first eligible map sets the page
+count from its address count, with room for at least 1,024 slots.
+Subsequent growth at least doubles capacity up to 128 pages. Each
+page holds 64 bytes and one full slot-page tag. Rebinding clears old
+proofs and keeps the storage. Hits still charge one lookup and two
+covered intervals. The forward destination supplies the toll.
+
+### Repeat the comparison
+
+Use F2's budget, footprint and route buffer with a fresh map per case
+and algorithm. Number rows from zero. For the 18 × 8 and F2 floors, visit
+the left 8 × 8 and 25 × 40 rectangles in reverse row-major order,
+X fastest. Move 10 and 27 cells east respectively. For the other
+floors use row-major index j starting at zero and move east.
+Hash every route length, cost and cell in order. Times include the hash.
+
+Count hits and fresh sweeps in a separate build. For the larger,
+sparse and local baselines, replay the same source slots and directions
+through the original 16-page mapping. Check that mapping against the
+measured F2 counts.
+
+- **Larger.** On 82 × 64, use 96 starts in 40 columns, j = 2,559 − 23i,
+  distance 24. Longer trips in the initial screen exhausted the same
+  work budget. Keep both sides inside it.
+- **Sparse.** On 50 × 40 omit cells where Z mod 4 = 2 unless X mod 8 = 1.
+  Use 192 starts in 24 columns, j = 959 − 5i, distance 26. Move starts
+  in those incomplete rows back one row.
+- **Local.** On 258 × 64, wait for structural maintenance after publication.
+  Use 192 starts at (192 + i mod 32, 13i mod 64), distance 16.
+
+Run the 64-order control first, then one batch each of the mixed and
+warm controls below, F2, larger, sparse, strip and local, Flow first in each.
+These are median milliseconds from two pairs of fresh processes in
+opposite launch orders. All 16 route hashes matched.
+
+| Floor | A* sweeps | Flow sweeps | A* ms | Flow ms | Bytes per lane Δ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 18 × 8 | 502 → 502 | 502 → 502 | 43 → 43 | 75 → 76 | −544 |
+| F2, 1,000 orders | 2,487,392 → 8,018 | 2,444,480 → 8,018 | 8,673 → 884 | 8,495 → 851 | +72 |
+| Larger | 365,488 → 15,292 | 380,367 → 19,390 | 1,260 → 138 | 1,306 → 149 | +1,704 |
+| Sparse | 138,617 → 4,965 | 123,901 → 4,913 | 559 → 128 | 505 → 118 | −200 |
+| Local | 376,044 → 14,451 | 334,683 → 13,982 | 1,296 → 135 | 1,146 → 120 | +7,616 |
+
+The byte difference is for first use of one lane. The 1,004-cell
+[original crowd](#first-planar-searches) saves 544 B per used lane.
+At the cap the table holds 8,704 B of array contents, up 7,616 B
+over the original. A larger publication can grow a previously used
+lane. The old arrays then become collectible.
+
+### Pressure beyond capacity
+
+On a 384 × 64 floor alternate 64 trips of eight cells east from
+(20, 32) and (276, 32). A straight remainder at the cap lost every
+hit. Folding the overflow page number before taking the remainder
+cut A* sweeps from 36,864 to 1,152 and Flow from 28,928 to 904.
+The same counts held at separations of 128, 192 and 224 columns.
+Other strides can still collide. For example, slots 0 and 32,768
+share an index at the rectangular cap. Checking the full tag turns
+that collision into a miss.
+Reopen for a representative workload where eviction dominates again,
+or repeated map growth exceeds the host's memory budget.
+
+### Small orders and movement
+
+Isolate these controls on four pairs of fresh launches. Run 12
+batches per process. Take the median of the last three, then the
+median across launches.
+
+- **Mixed.** Alternate radii ⅜ and ¼ over the first 16 small orders
+  to force rebinding. A* went from 17.31 to 16.99 ms and Flow from
+  15.65 to 15.79 ms. The ranges overlapped.
+- **Warm.** Repeat the 64 small orders four times per batch. The last
+  three batches varied with tiering. Median cycles across the last
+  11 batches pooled per build differed by less than 2% in both modes.
+- **Strip.** Use 162 × 4, the first 64 of 320 origins in reverse
+  order, 82 cells east. A* went from 21.65 to 21.40 ms and Flow
+  from 21.83 to 21.75 ms.
+
+Replay the [original distinct orders](#first-planar-searches) with
+10, 128 and 1,000 actors in Immediate and Scheduled, A* and Flow.
+Compare standalone steering and Navigator through step 64. All 12
+traces agreed between hosts and builds. At 1,000 Scheduled orders,
+eight A* and 66 Flow walkers moved by step 64 in both builds.
+The second Immediate step at 1,000 still allocated 0 B.
+
+
+### Check first use separately
+
+For Scheduled, time submission and 64 steps for 10, 128 then 1,000
+walkers, Flow then A* at each size. In the first two pairs the last
+A* batch spiked to 196 ms on the candidate. In six more pairs the
+baseline hit 192 ms. Median time across the six additional launches
+per build was 99 → 97 ms for that batch, 254 → 252 ms for the last
+Flow batch and 1,036 → 1,037 ms for all six batches together. The
+startup spike did not consistently follow either build.
+
+Run just one algorithm and size per process, four pairs each.
+At 1,000 Scheduled walkers A* took 516 → 517 ms and Flow 609 → 611 ms.
+At 128 Immediate walkers submission took 374 → 373 ms for A* and
+372 → 372 ms for Flow. The ranges overlapped. To check warm costs
+repeat the mixed sequence four times per launch with fresh worlds.
+Over the last three repeats of the original two pairs, median time
+at 1,000 Scheduled walkers was 76.67 → 73.95 ms for A* and
+96.89 → 95.33 ms for Flow.
+
 ## First planar searches
 
 For [#090](../benchmark-signal-hardening-backlog.md#trb-benchmark-090),
@@ -36,9 +164,10 @@ one layer and two covered addresses.
 Distinct 1,000-order searches still expanded 647,000 / 504,500 nodes.
 They now skip over 99.8% of physical sweeps.
 
-Keep one bit per verified forward direction at each source slot.
-Sixteen tagged pages of 64 slots cover this floor. A colliding page
-evicts 64 entries. A hit charges the original work, uses the exact
+The original cache kept one bit per verified forward direction at each
+source slot. Sixteen tagged pages of 64 slots covered this floor.
+[Wider orders](#wider-planar-orders) changed the layout.
+A hit charges the original work, uses the exact
 measured length and reads the forward destination’s toll. If a length
 differs by even one raw unit, leave that edge uncached. Short budgets
 take the ordinary path so the first failure and partial work still match.

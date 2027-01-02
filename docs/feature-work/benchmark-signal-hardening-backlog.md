@@ -26,13 +26,13 @@ correctness defects.
 
 ### TRB-Benchmark-090 - First search costs for a planar crowd
 
-**Reopened 2027-01-01 (high) for page collisions.** In
-[F2's 1,000-member preflight](done/2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)
-on `b1532171`, 16 pages forced 2,487,392 A* and 2,444,480 Flow sweeps.
-With 32 pages those fell to 8,018 and 11,756 with matching route hashes.
-Compare bounded page layouts against adding 1,088 B per search lane.
-Repeat on larger and sparse floors, mixed profiles and ordinary small
-orders. Check work charges, edits, first movement and startup costs.
+**Reopened 2027-01-01 (high).** [F2's 1,000-member preflight](done/2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)
+exposed repeated eviction on a 52 × 40 floor. [Packing rectangular
+directions and sizing by map](done/benchmark-signal-evidence.md#wider-planar-orders)
+cut A* and Flow from over 2.4 million sweeps each to 8,018 against
+`29f16434`. All 12 movement replays matched. Review the retained
+cost per used lane, up 72 B on F2 and up to 7,616 B on larger maps.
+Revisit if alternating orders beyond capacity cause repeated sweeps.
 
 **Retained result.** [Reusing clearance and exact edge lengths](done/benchmark-signal-evidence.md#first-planar-searches)
 cut submission time for 1,000 distinct Immediate orders from 8.72 to 0.61 s

@@ -534,7 +534,7 @@ reused 4,096-address buffer and `NavigationWorkBudget(1048576, 128, 4096,
 32768, 512, 128, 128, 128, 8192, 16384, 0)`. Call `FindTopDownRoute`
 serially in actor order on a fresh world per algorithm. Count successful
 cache replays and fresh edge sweeps. In isolated builds vary only
-[Pages](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarEdgeCache.cs).
+[the original page count](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarEdgeCache.cs).
 
 | 64-slot pages | A* sweeps | Flow sweeps | A* hits | Flow hits |
 | ---: | ---: | ---: | ---: | ---: |
@@ -545,5 +545,5 @@ cache replays and fresh edge sweeps. In isolated builds vary only
 All routes succeeded with matching hashes over costs, lengths and cell
 coordinates. The 8 × 8 actor control used 502 sweeps in every case.
 At 32 pages each lane needs 1,088 additional bytes of array contents.
-A larger floor can still evict useful entries. Compare bounded layouts
-before changing the default.
+See [the follow-up comparison](benchmark-signal-evidence.md#wider-planar-orders)
+for larger floors, storage limits and collisions beyond capacity.

@@ -57,9 +57,9 @@ public sealed partial class NavigationTopDownTests
         var meter = new NavigationWorkMeter(RouteBudget());
         var request = new NavigationPlanarRouteRequest(start, end, Fixed64.Quarter, Policy.Key,
             TraversalMedium.Gas, TraversalCapability.None, RouteBudget());
-        cache.Bind(1, 2, 0, request, Fixed64.Zero);
+        cache.Bind(1, 2, 0, request, Fixed64.Zero, addressCount: 2080, directionCount: 4);
         cache.Remember(17, 3, Fixed64.One);
-        cache.Bind(1, 2, 0, request, Fixed64.Zero);
+        cache.Bind(1, 2, 0, request, Fixed64.Zero, addressCount: 2080, directionCount: 4);
         cache.TryReplay(17, 3, meter, out _).Should().BeTrue();
 
         var next = new NavigationPlanarRouteRequest(start, end,
@@ -68,14 +68,83 @@ public sealed partial class NavigationTopDownTests
             change == "medium" ? TraversalMedium.Liquid : TraversalMedium.Gas,
             change == "capabilities" ? TraversalCapability.Jump : TraversalCapability.None, RouteBudget());
         cache.Bind(change == "version" ? 2 : 1, change == "sequence" ? 3UL : 2UL,
-            change == "map" ? 1 : 0, next, change == "axis" ? Fixed64.One : Fixed64.Zero);
+            change == "map" ? 1 : 0, next, change == "axis" ? Fixed64.One : Fixed64.Zero,
+            addressCount: 2080, directionCount: 4);
         cache.TryReplay(17, 3, meter, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void EdgeReuse_KeepsIndependentDirectionsAcrossAWideFloor()
+    {
+        var cache = new NavigationPlanarEdgeCache();
+        var request = new NavigationPlanarRouteRequest(RouteCell(0, 0), RouteCell(1, 0), Fixed64.Quarter,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, RouteBudget());
+        cache.Bind(1, 2, 0, request, Fixed64.Zero, addressCount: 2080, directionCount: 4);
+        var meter = new NavigationWorkMeter(RouteBudget());
+
+        // The 52 by 40 formation floor used to evict the same page twice.
+        cache.Remember(0, 0, Fixed64.One);
+        cache.Remember(1024, 1, Fixed64.One);
+        cache.Remember(2048, 2, Fixed64.One);
+        cache.Remember(2049, 3, Fixed64.One);
+        cache.TryReplay(0, 0, meter, out _).Should().BeTrue();
+        cache.TryReplay(1024, 1, meter, out _).Should().BeTrue();
+        cache.TryReplay(2048, 2, meter, out _).Should().BeTrue();
+        cache.TryReplay(2049, 3, meter, out _).Should().BeTrue();
+        cache.TryReplay(2048, 3, meter, out _).Should().BeFalse();
+        cache.TryReplay(2049, 2, meter, out _).Should().BeFalse();
+        meter.LookupProbes.Should().Be(4);
+        meter.CoveredVoxelIntervals.Should().Be(8);
+    }
+
+    [Fact]
+    public void EdgeReuse_RebindsAcrossPageGrowthAndHexDirections()
+    {
+        var cache = new NavigationPlanarEdgeCache();
+        var request = new NavigationPlanarRouteRequest(RouteCell(0, 0), RouteCell(1, 0), Fixed64.Quarter,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, RouteBudget());
+        var meter = new NavigationWorkMeter(RouteBudget());
+        cache.Bind(1, 2, 0, request, Fixed64.Zero, addressCount: 128, directionCount: 4);
+        cache.Remember(127, 1, Fixed64.One);
+
+        // An odd slot's high nibble must not survive as hex directions.
+        cache.Bind(2, 2, 0, request, Fixed64.Zero, addressCount: 128, directionCount: 6);
+        cache.TryReplay(63, 5, meter, out _).Should().BeFalse();
+        cache.Remember(63, 5, Fixed64.One);
+        cache.Remember(64, 4, Fixed64.One);
+        cache.TryReplay(63, 5, meter, out _).Should().BeTrue();
+        cache.TryReplay(64, 4, meter, out _).Should().BeTrue();
+        cache.TryReplay(64, 5, meter, out _).Should().BeFalse();
+
+        cache.Bind(3, 2, 0, request, Fixed64.Zero, addressCount: 24576, directionCount: 4);
+        cache.TryReplay(127, 1, meter, out _).Should().BeFalse();
+        cache.Remember(0, 1, Fixed64.One);
+        cache.Remember(16384, 2, Fixed64.One);
+        cache.TryReplay(0, 1, meter, out _).Should().BeTrue();
+        cache.TryReplay(16384, 2, meter, out _).Should().BeTrue();
+        const int dynamicSlot = 1_000_000_000;
+        cache.Remember(dynamicSlot, 3, Fixed64.One);
+        cache.TryReplay(dynamicSlot, 3, meter, out _).Should().BeTrue();
+
+        // Rebinding without growth must clear even the last retained byte.
+        cache.Remember(16383, 3, Fixed64.One);
+        cache.TryReplay(16383, 3, meter, out _).Should().BeTrue();
+        cache.Bind(4, 2, 0, request, Fixed64.Zero, addressCount: 24576, directionCount: 4);
+        cache.TryReplay(16383, 3, meter, out _).Should().BeFalse();
+        cache.TryReplay(dynamicSlot, 3, meter, out _).Should().BeFalse();
+
+        cache.Bind(5, 2, 0, request, Fixed64.Zero, addressCount: 128, directionCount: 6);
+        cache.TryReplay(dynamicSlot, 3, meter, out _).Should().BeFalse();
+        cache.TryReplay(64, 4, meter, out _).Should().BeFalse();
     }
 
     [Fact]
     public void EdgeReuse_ChargesOnlyCompleteHitsAndEvictsCollidingPages()
     {
         var cache = new NavigationPlanarEdgeCache();
+        var request = new NavigationPlanarRouteRequest(RouteCell(0, 0), RouteCell(1, 0), Fixed64.Quarter,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, RouteBudget());
+        cache.Bind(1, 2, 0, request, Fixed64.Zero, addressCount: 128, directionCount: 4);
         var exact = new NavigationWorkMeter(RouteBudget(lookups: 1, covered: 2));
         var shortLookup = new NavigationWorkMeter(RouteBudget(lookups: 0, covered: 2));
         var shortCoverage = new NavigationWorkMeter(RouteBudget(lookups: 1, covered: 1));
@@ -85,13 +154,15 @@ public sealed partial class NavigationTopDownTests
         cache.TryReplay(0, 1, shortCoverage, out _).Should().BeFalse();
         shortCoverage.LookupProbes.Should().Be(0);
         cache.TryReplay(0, 2, exact, out _).Should().BeFalse();
-        cache.TryReplay(1024, 1, exact, out _).Should().BeFalse();
-        cache.Remember(1025, 2, Fixed64.One);
-        cache.TryReplay(1024, 1, exact, out _).Should().BeFalse();
+        // With eight rectangular pages, overflow page 15 folds onto page 0.
+        const int collision = 15 * 128;
+        cache.TryReplay(collision, 1, exact, out _).Should().BeFalse();
+        cache.Remember(collision + 1, 2, Fixed64.One);
+        cache.TryReplay(collision, 1, exact, out _).Should().BeFalse();
         cache.TryReplay(0, 1, exact, out _).Should().BeFalse();
-        cache.Remember(1026, 2, Fixed64.One + Fixed64.MinIncrement);
-        cache.TryReplay(1026, 2, exact, out _).Should().BeFalse();
-        cache.TryReplay(1025, 2, exact, out var length).Should().BeTrue();
+        cache.Remember(collision + 2, 2, Fixed64.One + Fixed64.MinIncrement);
+        cache.TryReplay(collision + 2, 2, exact, out _).Should().BeFalse();
+        cache.TryReplay(collision + 1, 2, exact, out var length).Should().BeTrue();
         length.Should().Be(Fixed64.One);
         exact.LookupProbes.Should().Be(1);
         exact.CoveredVoxelIntervals.Should().Be(2);

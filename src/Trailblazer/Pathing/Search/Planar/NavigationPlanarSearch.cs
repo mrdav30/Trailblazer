@@ -285,7 +285,8 @@ internal partial class NavigationPlanarSearch
         if (!_edgesBound)
         {
             cache.Bind(Graph.GraphVersion, _world.ChangeSequence, _mapOrdinal, _request,
-                (this as NavigationSideViewSearch)?.Profile.AxisLength ?? Fixed64.Zero);
+                (this as NavigationSideViewSearch)?.Profile.AxisLength ?? Fixed64.Zero,
+                _map.AddressCount, NavigationMap.GetNativeSurfaceDirectionCount(_topology));
             _edgesBound = true;
         }
         return cache;

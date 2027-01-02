@@ -22,8 +22,7 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Check [restored planar movement](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
-before [F5, verifying formation cost and adoption](2026-12-24-deterministic-formation-placement-plan.md#f5--verify-cost-parity-and-adoption).
+Next up is [F5, verifying formation cost and adoption](2026-12-24-deterministic-formation-placement-plan.md#f5--verify-cost-parity-and-adoption).
 Squads can now hold stations across orders with a shared reservation table.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)

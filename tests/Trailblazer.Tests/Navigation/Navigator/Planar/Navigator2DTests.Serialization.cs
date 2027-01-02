@@ -13,6 +13,116 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DTests
 {
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void RestoreOnlyResumesCommittedProgress(bool acceptedSource, bool pushedPastTarget, bool movedWhileWaiting)
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        var checkpoint = Vector2d.Right * Fixed64.Quarter;
+        using var actor = new NavSteering2D(context, "plane", Guid.Parse("52b85b56-8126-4215-9234-5e91bcba4fe3"),
+            At(acceptedSource ? default : checkpoint), host.NavigationProfile);
+        Assert.Equal(NavigationGuideStatus.Success, actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key,
+            PathAlgorithm.AStar, Budget));
+        if (acceptedSource)
+        {
+            Step(Fixed64.Quarter, default, default);
+            var distance = pushedPastTarget ? Fixed64.Eighth : Fixed64.Half;
+            Step(distance, Vector2d.Right * distance, checkpoint);
+        }
+
+        // Four ways to reach the same quarter-cell checkpoint. A clipped step can continue.
+        // Spawning off-center, overshooting and a later push still require the source.
+        if (movedWhileWaiting)
+            actor.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        var saved = SerializationUtility.SerializeRecord(actor, false);
+        SerializationUtility.PopulateRecord(actor, saved, false);
+        if (movedWhileWaiting)
+        {
+            var pushed = Vector2d.Right * Fixed64.Eighth;
+            Step(Fixed64.Quarter, checkpoint, pushed);
+            for (int i = 0; i < 32 && actor.Pose.Center == pushed; i++)
+            {
+                context.Simulate();
+                var target = actor.Simulate(Fixed64.Quarter);
+                actor.LateSimulate(At(target));
+                context.LateSimulate();
+            }
+            Assert.Equal(Vector2d.Zero, actor.Pose.Center);
+            return;
+        }
+        var next = acceptedSource && !pushedPastTarget ? checkpoint + checkpoint : Vector2d.Zero;
+        Step(Fixed64.Quarter, next, next);
+
+        void Step(Fixed64 limit, Vector2d expected, Vector2d accepted)
+        {
+            context.Simulate();
+            Assert.Equal(expected, actor.Simulate(limit));
+            actor.LateSimulate(At(accepted));
+            context.LateSimulate();
+        }
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+    }
+
+    [Theory]
+    [InlineData(false, PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(false, PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(false, PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(false, PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(true, PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(true, PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(true, PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+#endif
+    public void RestoredWalkerContinuesInsideTheFirstSolidLeg(bool memoryPack, PathAlgorithm algorithm,
+        NavigationAcquisitionMode mode)
+    {
+        using var original = CreateScene(portal: false);
+        using var walker = new Host(original, default, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        walker.ConfigureAcquisitionMode(mode);
+        walker.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget);
+        var quarter = Vector2d.Right * Fixed64.Quarter;
+        for (int i = 0; i < 32 && walker.Pose.Center == default; i++)
+            Step(original, walker);
+        Assert.Equal(quarter, walker.Pose.Center);
+        var saved = SerializationUtility.SerializeRecord(walker, memoryPack);
+        Step(original, walker);
+        Assert.Equal(quarter + quarter, walker.Pose.Center);
+
+        using var restored = CreateScene(portal: false);
+        using var copy = new Host(restored, default, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        var invalid = SerializationUtility.SetPayloadValue(saved, memoryPack, true, "Trek", "Arrived");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(copy, invalid, memoryPack));
+        Assert.Equal(default, copy.Pose.Center);
+        SerializationUtility.PopulateRecord(copy, saved, memoryPack);
+        var pending = SerializationUtility.SerializeRecord(copy, memoryPack);
+        SerializationUtility.PopulateRecord(copy, pending, memoryPack);
+        Assert.Equal(quarter, copy.Pose.Center);
+        for (int i = 0; i < 32 && copy.Pose.Center == quarter; i++)
+            Step(restored, copy);
+        Assert.Equal(walker.Pose.Center, copy.Pose.Center);
+        Assert.False(copy.HasArrived);
+        Step(restored, copy);
+        Step(restored, copy);
+        Assert.True(copy.HasArrived);
+        Assert.Equal(Vector2d.Right, copy.Pose.Center);
+
+        static void Step(TrailblazerWorldContext context, Host actor)
+        {
+            context.Simulate();
+            actor.Simulate(Fixed64.Quarter);
+            actor.Accept(actor.Request.Target.Center);
+            actor.LateSimulate();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]

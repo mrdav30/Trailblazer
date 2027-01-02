@@ -23,7 +23,6 @@ public sealed partial class NavSteering2D
     private NavigationValidationInterest? _connectorValidation;
     private bool _requiresConnector;
     private bool _waitingForTurn;
-    private bool _interruptedLeg;
 
     // The installed trek fixes the goal, profile, medium and budget until
     // ReleaseRequest. A wait never owns a graph, workspace, path or reader.
@@ -283,9 +282,9 @@ public sealed partial class NavSteering2D
         _guide = guide;
         GuideCost = guide.TotalCost;
         ArmVisibilityCheck();
-        if (_interruptedLeg)
+        if (_trek.ResumeLeg)
         {
-            _interruptedLeg = false;
+            _trek.ResumeLeg = false;
             // Recognize progress already committed on the new guide's first sweep.
             // Only the source is behind us. The next anchor still needs acceptance.
             if (guide.TryResumePlanarLeg(CurrentMapId, Pose.Center))

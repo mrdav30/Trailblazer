@@ -223,6 +223,10 @@ Scheduled mode.
   checks this before choosing a heading, even with zero waypoint tolerance.
   Spatial Flow samples the new field at the accepted foot.
 
+The same check applies after [loading a walk](Serialization.md#resume-a-walk-between-anchors).
+Restore the accepted pose and refresh side-view support. The opportunity
+to continue belongs to that walker. Reissuing the order starts a new trek.
+
 If the new route turns behind the walker, returning to the first anchor
 can be the right move. A push off the segment or movement while waiting
 can also require a checked return.

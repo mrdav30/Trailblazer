@@ -22,23 +22,24 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-203 - A restored top-down walker backs up on a straight leg
-
-**P2, confirmed 2027-01-01.** On `6f514c57` and F4 (Windows x64,
-Release, .NET 10), save one [aisle worker](../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationAisle.cs)
-walking from X = 5 to 12 with quarter-unit steps. Use no formation or
-group. After accepting X = 6.25, populate a matching shell in a fresh
-published world. The uninterrupted next step reaches 6.5. Immediate
-returns to 6 then 6.25. Scheduled waits at 6.25 then makes the same
-reversal. A* and Flow matched with JSON and MemoryPack.
-
-Check [restored intent](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Session.cs)
-against [#198](#trb-issue-198---planar-reversal-after-a-live-edit). Prove
-the fresh first leg before skipping a source. Compare side-view and
-spatial, bends, actions and displaced starts. Preserve each lease's
-own progress. A wait to reacquire at an exact center is expected.
+No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-203 - A restored top-down walker backs up on a straight leg
+
+**Resolved 2027-01-01 (P2).** On `6f514c57` and `286d474c`, save one
+[aisle worker](../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationAisle.cs)
+walking from X = 5 to 12 in quarter steps without a group. Reload at 6.25
+in a fresh world. Reacquisition lost the distinction between walking past
+the source and spawning off-center. The first move went to 6 instead of 6.5.
+
+[Restored walkers](../site/guides/Serialization.md#resume-a-walk-between-anchors)
+now use [#198](#trb-issue-198---planar-reversal-after-a-live-edit)'s fresh
+segment check. A* and Flow reached 6.5 on the first move with JSON and
+MemoryPack. Scheduled waited one frame. Grounded side-view and spatial
+A* also continued forward. Spatial Flow already did. Reopen if a valid
+walk reverses or a spawn, push or action bypasses its required anchor.
 
 ### TRB-Issue-202 - Baseline search replay exited before timing completed
 

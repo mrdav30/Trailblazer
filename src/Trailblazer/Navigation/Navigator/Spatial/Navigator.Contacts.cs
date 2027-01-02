@@ -14,6 +14,8 @@ namespace Trailblazer.Navigation;
 /// <content>Updates ground, air and water observations and synchronizes the motor with the current contact.</content>
 public abstract partial class Navigator
 {
+    internal TraversalMedium CurrentMedium => _frameCondition.Medium;
+
     /// <summary>
     /// Updates the object to a grounded state using a host-provided platform snapshot plus surface settings.
     /// Inert snapshots still describe the contacted surface but opt out of moving-platform carry logic.

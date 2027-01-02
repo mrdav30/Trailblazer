@@ -47,6 +47,9 @@ public sealed partial class NavSteering2D
         if (!CanRecordTrek(source))
             return null;
         var record = _trek;
+        // Saving again while waiting preserves eligibility. Only committed
+        // previews have advanced the source cursor at this boundary.
+        record.ResumeLeg |= CanResumeSolidLeg && _guide?.CurrentStepIndex > 0;
         if (_binding.Mode == NavigationMode2D.SideView)
             record.Source = source;
         return record;

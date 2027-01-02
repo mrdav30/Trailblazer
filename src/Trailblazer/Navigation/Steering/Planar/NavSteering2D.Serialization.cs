@@ -18,6 +18,7 @@ public sealed partial class NavSteering2D : IRecordable
     /// <summary>Saves or restores a standalone session between steps on a matching actor and world.</summary>
     /// <remarks>Record installed steering through Navigator2D. Refresh physical contact after loading.
     /// A chosen top-down formation cell survives. Active routes reacquire from the accepted pose.
+    /// A walker past its source can resume inside a freshly proved first segment.
     /// Tickets, leases and pending actions are transient.</remarks>
     public void RecordData(IChronicler chronicler)
     {
@@ -81,6 +82,7 @@ public sealed partial class NavSteering2D : IRecordable
                 message: "Serialized Navigator2D trek media are incompatible with the route or profile.");
             ChronicleGuard.ThrowIfTrue((trek.Algorithm != PathAlgorithm.AStar & trek.Algorithm != PathAlgorithm.FlowField)
                 | trek.MovementGroupId < -1 | ((sideView | trek.Arrived) & trek.MovementGroupId >= 0)
+                | (trek.ResumeLeg & (trek.Arrived | frame.Medium != TraversalMedium.Solid))
                 | trek.ArrivalRadius < Fixed64.Zero
                 | (sideView != (trek.Source.MapId != null)), message: "Serialized Navigator2D trek options are invalid.");
         }

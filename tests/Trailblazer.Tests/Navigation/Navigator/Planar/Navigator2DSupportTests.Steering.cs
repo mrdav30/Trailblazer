@@ -22,7 +22,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var actor = new NavSteering2D(context, "side", Guid.Parse("ac64430a-8eb0-4215-a691-e829b5b1cac6"),
-            At(default), Profile);
+            Grounded(default), Profile);
         Assert.Equal(NavigationGuideStatus.Success, actor.ApplySideViewGuidedTrekRequest(
             GuidedAddress(0), GuidedAddress(1), SideViewPolicy, algorithm, SideViewBudget));
         Frame();
@@ -32,7 +32,8 @@ public sealed partial class Navigator2DSupportTests
         actor.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         var saved = SerializationUtility.SerializeRecord(actor, memoryPack);
         Frame();
-        Assert.NotEqual(checkpoint, actor.Pose.Center);
+        var uninterrupted = actor.Pose.Center;
+        Assert.Equal(Vector2d.Right * Fixed64.Quarter, uninterrupted);
         SerializationUtility.PopulateRecord(actor, saved, memoryPack);
         Assert.Equal(checkpoint, actor.Pose.Center);
         Assert.Equal(NavigationStepOutcome.None, actor.LastStepOutcome);
@@ -40,27 +41,21 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(checkpoint, actor.Simulate(Fixed64.Eighth));
         Assert.Equal(NavigationGuideStatus.Pending, actor.GuidanceStatus);
         Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
-        actor.LateSimulate(At(checkpoint));
+        actor.LateSimulate(Grounded(checkpoint));
         context.LateSimulate();
-        bool rejoined = false;
-        for (int i = 0; i < 128 && !actor.HasArrived; i++)
-        {
+        for (int i = 0; i < 128 && actor.Pose.Center == checkpoint; i++)
             Frame();
-            rejoined |= actor.Pose.Center == Vector2d.Zero;
-        }
-        Assert.True(rejoined);
+        Assert.Equal(uninterrupted, actor.Pose.Center);
+        for (int i = 0; i < 128 && !actor.HasArrived; i++)
+            Frame();
         Assert.True(actor.HasArrived);
         Assert.Equal(Vector2d.Right, actor.Pose.Center);
         Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
 
-        static NavigationMotionResult2D At(Vector2d center) =>
-            new(new NavigationPose2D(center, default), NavigationSupportStatus.Found,
-                new NavigationSupport2D(center - Vector2d.Forward * Fixed64.Half, Vector2d.Forward, Fixed64.One));
-
         void Frame()
         {
             context.Simulate();
-            actor.LateSimulate(At(actor.Simulate(Fixed64.Eighth)));
+            actor.LateSimulate(Grounded(actor.Simulate(Fixed64.Eighth)));
             context.LateSimulate();
         }
     }

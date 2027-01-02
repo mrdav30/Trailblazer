@@ -16,7 +16,7 @@ namespace Trailblazer.Navigation.Steering;
 /// <summary>Holds a planar destination and its acquisition options independently of any guide.</summary>
 internal struct PlanarTrek : IRecordable
 {
-    private const int CurrentSchemaVersion = 4;
+    private const int CurrentSchemaVersion = 5;
 
     internal NavigationCellAddress Source;
     internal NavigationCellAddress Destination;
@@ -28,6 +28,7 @@ internal struct PlanarTrek : IRecordable
     internal int MovementGroupId;
     internal bool AllowTransitions;
     internal bool Arrived;
+    internal bool ResumeLeg;
 
     internal readonly Fixed64? Range => ArrivalRadius == Fixed64.Zero ? null : ArrivalRadius;
 
@@ -49,6 +50,7 @@ internal struct PlanarTrek : IRecordable
         RecordValues.Look(chronicler, ref MovementGroupId, "MovementGroupId", -1);
         RecordValues.Look(chronicler, ref AllowTransitions, "AllowTransitions", false);
         RecordValues.Look(chronicler, ref Arrived, "Arrived", false);
+        RecordValues.Look(chronicler, ref ResumeLeg, "ResumeLeg", false);
         var budget = new NavigationWorkBudgetRecord(Budget);
         budget.Look(chronicler);
         if (loading)

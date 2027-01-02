@@ -103,7 +103,7 @@ This distinction is intentional. A resumed moving controller must start from its
 restored physical state, while a standalone `PathQueryRecord` is an exact value
 round trip.
 
-Spatial Navigator requires schema 13. Loading recomputes `Speed` from
+Spatial Navigator requires schema 14. Loading recomputes `Speed` from
 the saved `Velocity`, so a stale startup speed cannot affect the next
 steering sample. Acceleration and the stuck threshold retain their saved
 values. An omitted pose rotation means identity. A
@@ -111,7 +111,7 @@ stored zero pose rotation is invalid. The required frame request uses
 `RequestSchema` 1, including its `RequestedSpeed`. A spatial motor record uses
 `MotorSchema` 1. The nested path-session and standalone `PathQueryRecord`
 schemas are version 2. These versions store the arrival radius with the query.
-Population rejects outer version 11 and earlier, and version 1 path-session and
+Population rejects outer version 13 and earlier, and version 1 path-session and
 standalone query records. Navigator records include the explicit world-space
 ground `SurfaceNormal`, controlled-descent state, periodic direct-LOS interval
 and nullable phase, durable acquisition policy, and active/buffered turn
@@ -442,7 +442,7 @@ would leave the rest of the actor on a different journey.
 
 **Planar** — `Trailblazer.NavSteering2D` schema 2 saves the accepted pose,
 medium, layer binding, body profile, acquisition and visibility settings,
-local steering tuning and an optional schema 4 trek. Restore the host's own
+local steering tuning and an optional schema 5 trek. Restore the host's own
 accepted velocity for the next `Simulate(distance, velocity)` call.
 For a new session, the original map must be published at
 construction. Match its binding, actor ID and profile. Restore the accepted
@@ -451,7 +451,7 @@ continue across a retired sector once its route uses the new one. Use
 `RefreshSupport` to supply fresh support or water contact. A grounded actor
 between anchors can prove a connector from that support.
 
-**Spatial** — `NavSteering` standalone schema 2 saves steering settings and
+**Spatial** — `NavSteering` standalone schema 3 saves steering settings and
 progress, with the actor ID and `PathQueryRecord` for an active trek. Restore
 the host's own vessel, including its accepted pose, profile and medium. Use the
 same actor when sampling the next heading. A fresh `new NavSteering(context)`
@@ -468,6 +468,20 @@ If a walker straddles an open cell face, restore the accepted pose
 without snapping it to a cell center. The next [direct check](NavSteering.md#direct-travel)
 can prove the leg from that pose. A blocked offset or one that would put
 the walker outside the fixed-point range sends it to the shared goal.
+
+### Resume a walk between anchors
+
+Save after committing the step. For example, a walker partway from 6 to 7
+can continue toward 7 after loading. Both controllers and standalone
+steering remember whether the walker passed the source. They check the
+first segment of the new guide before skipping that source. A new order
+at the same position can still require a return to 6.
+
+This works for planar A* and Flow and level spatial A*. Spatial Flow
+samples from the current foot. For standalone spatial steering, restore
+the host's exact foot before the first sample. A pending retry with a
+known origin still checks for movement since that origin, even across a
+second save. See [steering after an interruption](NavSteering.md#read-the-result-of-a-step).
 
 A graph guide is transient. A walker that kept following its guide at
 a doorway before the save may choose a direct leg on load because it
@@ -511,7 +525,7 @@ profile supplies the radius. With Motor installed, the `Motor` record uses the
 same schema 18 [planar motor payload](#standalone-planar-motor-records) as
 standalone `NavMotor2D`. See
 [installation checks](#match-the-controller-installation). The optional `Trek`
-uses schema 4 and records the destination, its `DestinationMedium` and the
+uses schema 5 and records the destination, its `DestinationMedium` and the
 optional arrival radius. The controller saves its guided speed separately. The
 reader rejects older shell and trek schemas before changing the live controller.
 
@@ -553,8 +567,9 @@ After a successful population, refresh side-view support before the first
 frame's commands. A fresh carrier sample at the recorded prior pose with the
 recorded stable ID rebinds the saved local anchor to its new runtime
 registration. For Solid side-view guidance saved between anchors, the refreshed
-support witness can identify the current authored support. The fresh route
-proves the return to its first anchor before advancing the cursor.
+support witness can identify the current authored support. The new guide
+can [resume the walk](#resume-a-walk-between-anchors) inside its first
+segment. Otherwise it must prove a return to the first anchor.
 
 Gas and Liquid routes reacquire from the cell containing the restored center in
 either planar mode. For swimming, call `RefreshSupport` with fresh water contact

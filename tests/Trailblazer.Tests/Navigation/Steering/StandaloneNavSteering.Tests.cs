@@ -1175,10 +1175,13 @@ public sealed class StandaloneNavSteeringTests
         object[] invalid =
         [
             SerializationUtility.SetPayloadValue(idle, memoryPack, -Fixed64.One, "GroupFactor"),
+            SerializationUtility.SetPayloadValue(idle, memoryPack, (byte)2, "ResumeLeg"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, byte.MaxValue, "ResumeLeg"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, -2, "MovementGroupId"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, true, "IsAtDestination"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, 0, "StandaloneSchemaVersion"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, 1, "StandaloneSchemaVersion"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, 2, "StandaloneSchemaVersion"),
             SerializationUtility.RemovePayloadEntry(saved, memoryPack, "ActorId"),
             SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Query"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, new Guid(2, 0, 0, new byte[8]), "ActorId"),

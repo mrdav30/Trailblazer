@@ -211,9 +211,10 @@ The host releases on departure, replacement, cancellation or teardown.
   Stage saved orders in a fresh world before admitting waiters. Conflicting
   claims reject the staged restore. JSON and standard MemoryPack keep
   assignment, departure and handoff order. The approaching worker took
-  one extra frame to reacquire at a center. No record schema changed.
-  Address the separate [quarter-step reversal](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
-  before F5.
+  one extra frame to reacquire at a center. F4 kept the record schemas.
+  The [quarter-step reversal fix](issue-tracker.md#trb-issue-203---a-restored-top-down-walker-backs-up-on-a-straight-leg)
+  later changed the [walking checkpoint versions](../MIGRATION.md#recreate-walking-checkpoints).
+  Use fresh saves for F5.
 
 On Windows x64 .NET 10 Release, four launches per variant compared
 64 top-down workers on an open 8 × 8 starting block with 64 distinct

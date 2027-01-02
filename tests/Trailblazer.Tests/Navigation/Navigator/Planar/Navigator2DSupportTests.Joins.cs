@@ -13,6 +13,48 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void RestoredWalkerResumesTheFlatLegButReturnsBeforeAnAirborneBend(PathAlgorithm algorithm, bool drop)
+    {
+        using var context = GuidedStepScene(flat: !drop);
+        var start = drop ? HighAnchor : Vector2d.Zero;
+        using var host = new Host(context, pose: new NavigationPose2D(start, default), modules: NavigatorModules.Steering);
+        host.Result = Grounded(start);
+        host.RefreshSupport();
+        Assert.Equal(NavigationGuideStatus.Success, ApplySideView(host, descending: drop, algorithm: algorithm));
+        Step(context, host);
+        Step(context, host);
+        var checkpoint = start + Vector2d.Right * (drop ? -Fixed64.Quarter : Fixed64.Quarter);
+        Assert.Equal(checkpoint, host.Pose.Center);
+        var saved = SerializationUtility.SerializeRecord(host, false);
+
+        using var fresh = GuidedStepScene(flat: !drop);
+        using var restored = new Host(fresh, modules: NavigatorModules.Steering);
+        SerializationUtility.PopulateRecord(restored, saved, false);
+        Assert.Equal(checkpoint, restored.Pose.Center);
+        restored.Result = Grounded(checkpoint);
+        restored.RefreshSupport();
+        for (int frame = 0; frame < 32 && restored.Pose.Center == checkpoint; frame++)
+            Step(fresh, restored);
+
+        // Only the flat route has an ordinary supported target beyond the checkpoint.
+        Assert.Equal(drop ? HighAnchor : Vector2d.Right * Fixed64.Half, restored.Pose.Center);
+        Assert.False(restored.HasArrived);
+
+        static void Step(TrailblazerWorldContext world, Host actor)
+        {
+            world.Simulate();
+            actor.Simulate(Fixed64.Quarter);
+            actor.Result = Grounded(actor.Request.Target.Center);
+            actor.LateSimulate();
+            world.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, false, false)]
     [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, true, false)]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, false, true)]

@@ -13,8 +13,10 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Checks the active path, refreshes line of sight and schedules the next path check.</content>
 public partial class NavSteering
 {
-    // Another edit can invalidate a replacement ticket while the walker waits.
-    private bool _interruptedLeg;
+    // Standalone steering learns the restored foot from its first host sample.
+    // Once anchored, any movement while waiting requires ordinary connector handling.
+    private enum LegResume : byte { None, AwaitingFoot, Anchored }
+    private LegResume _legResume;
 
     /// <summary>
     /// Periodically called to initiate a pathfinding query based on the current position and destination.
@@ -39,8 +41,16 @@ public partial class NavSteering
         // Retire it before admission so it cannot consume a reader or cancel the new validation turn.
         if (_shouldRequestPathThisFrame && HasNavigationGuidance)
             ReleaseNavigationGuidance();
-        if (_interruptedLeg && origin != _currentQuery!.Value.Start.Position)
-            _interruptedLeg = false;
+        if (_legResume != LegResume.None)
+        {
+            if (_legResume == LegResume.AwaitingFoot)
+            {
+                SetQueryOrigin(origin);
+                _legResume = LegResume.Anchored;
+            }
+            else if (origin != _currentQuery!.Value.Start.Position)
+                _legResume = LegResume.None;
+        }
         if (_acquisitionMode == NavigationAcquisitionMode.Scheduled)
             return ValidateScheduledMovementPath(origin);
         if (_hasLineOfSightPath)
@@ -70,7 +80,7 @@ public partial class NavSteering
             if (status is NavigationGuideStatus.Stale
                 or NavigationGuideStatus.CapacityExceeded)
             {
-                PreparePathRetry(_interruptedLeg);
+                PreparePathRetry(_legResume);
                 return true;
             }
 
@@ -81,12 +91,16 @@ public partial class NavSteering
         return true;
     }
 
+    // Connectors still owe index zero. Flow samples the field at the current foot.
+    private bool CanResumeSolidLeg => _navigationGuideLease?.CurrentStepIndex > 0
+        && !PendingTransition.HasValue && _currentQuery!.Value.Traversal.StartMedium == TraversalMedium.Solid;
+
     private void RetryInterruptedGuide(Vector3d origin)
     {
         // Snapshot pressure can hide an edit. Remember only that the walker
         // passed the source. The replacement lease must prove the whole leg.
-        PreparePathRetry(_navigationGuideLease?.CurrentStepIndex > 0);
-        if (_interruptedLeg)
+        PreparePathRetry(CanResumeSolidLeg ? LegResume.Anchored : LegResume.None);
+        if (_legResume == LegResume.Anchored)
             SetQueryOrigin(origin);
     }
 
@@ -104,9 +118,9 @@ public partial class NavSteering
 
     private void AdoptAStarGuide(NavigationGuideLease guide)
     {
-        if (_interruptedLeg)
+        if (_legResume == LegResume.Anchored)
         {
-            _interruptedLeg = false;
+            _legResume = LegResume.None;
             guide.TryResumeSpatialLeg();
         }
         _navigationGuideLease = guide;
@@ -173,7 +187,7 @@ public partial class NavSteering
         _hasLineOfSightPath = false;
         if (status != NavigationRayStatus.Stale)
             return false;
-        PreparePathRetry(_interruptedLeg);
+        PreparePathRetry(_legResume);
         return true;
     }
 

@@ -18,14 +18,16 @@ public partial class NavSteering
 {
     #region Serialization
 
-    private const int StandaloneSchemaVersion = 2;
+    private const int StandaloneSchemaVersion = 3;
 
     /// <summary>Records steering state and, for standalone actors, the bound actor ID and active trek.</summary>
     /// <remarks>
     /// Restore an installed session through its Navigator. For standalone steering restore the
     /// matching actor pose, profile and medium before the next heading. Loading discards live
     /// acquisition work and reacquires from the next accepted foot. Frozen group offsets survive,
-    /// but group membership and clearance must be rebuilt. Never load during sampling.
+    /// but group membership and clearance must be rebuilt. A walker past its source may rejoin
+    /// a freshly checked first leg. Movement during a pending retry cancels that opportunity.
+    /// Never load during sampling.
     /// </remarks>
     public virtual void RecordData(IChronicler chronicler)
     {
@@ -120,7 +122,30 @@ public partial class NavSteering
             ChronicleGuard.ThrowIfTrue(BrakingPower < Fixed64.Zero || WaypointTolerance < Fixed64.Zero,
                 message: "Serialized steering limits must be non-negative.");
         }
+        var resume = (byte)CaptureLegResume();
+        RecordValues.Look(chronicler, ref resume, "ResumeLeg", (byte)LegResume.None);
+        if (chronicler.Mode == SerializationMode.Loading)
+        {
+            ChronicleGuard.ThrowIfTrue(resume > (byte)LegResume.Anchored, message: "Invalid leg resume state.");
+            _legResume = (LegResume)resume;
+        }
         RecordMovementGroup(chronicler);
+    }
+
+    private LegResume CaptureLegResume()
+    {
+        // An Immediate order can outlive a change of medium. The controller
+        // restores the actual contact, even if its old query still says Solid.
+        if (_navigator is { CurrentMedium: not TraversalMedium.Solid })
+            return LegResume.None;
+
+        // Standalone retries retain their original query start. A Navigator
+        // rebuilds it at the saved foot, so detect a push before losing that start.
+        if (_legResume == LegResume.Anchored && _navigator != null)
+            return _navigator.FootPosition == _currentQuery!.Value.Start.Position ? LegResume.Anchored : LegResume.None;
+        if (!CanResumeSolidLeg)
+            return _legResume;
+        return _navigator == null ? LegResume.AwaitingFoot : LegResume.Anchored;
     }
 
     private void RecordMovementGroup(IChronicler chronicler)
@@ -153,6 +178,11 @@ public partial class NavSteering
 
     internal void ValidateRestoredTrek(PathQuery? query)
     {
+        ChronicleGuard.ThrowIfTrue((_legResume == LegResume.AwaitingFoot) & (_standaloneActorId == Guid.Empty),
+            message: "Only standalone steering can await a restored foot sample.");
+        ChronicleGuard.ThrowIfTrue(_legResume != LegResume.None
+            && query is not { Algorithm: PathAlgorithm.AStar, Traversal.StartMedium: TraversalMedium.Solid },
+            message: "Only a walking A* trek can resume a saved leg.");
         ChronicleGuard.ThrowIfTrue(_isAtDestination && query.HasValue,
             message: "A completed steering session cannot still own an active query.");
         ChronicleGuard.ThrowIfTrue(MovementGroupID < -1, message: "Invalid steering group ID.");
@@ -171,6 +201,7 @@ public partial class NavSteering
         _pendingCommittedAreaPolicy = null;
         _standaloneActorId = staged._standaloneActorId;
         _currentQuery = query;
+        _legResume = staged._legResume;
         CopyTuning(staged);
         ClearPhasedPathRecheckSchedule();
         _pathCheckCooldown = 0;
@@ -217,7 +248,7 @@ public partial class NavSteering
     {
         ApproachTarget = null;
         _closingThroughoutGrace = false;
-        _interruptedLeg = false;
+        _legResume = LegResume.None;
         _returnToLeg = LegReturn.None;
         LastMovementStatus = null;
         // Repeated manual input also comes through here with no instruction to clear.

@@ -19,7 +19,7 @@ namespace Trailblazer.Navigation;
 /// <content>Stages and applies recorded navigator state.</content>
 public abstract partial class Navigator
 {
-    private const int CurrentSerializationSchemaVersion = 13;
+    private const int CurrentSerializationSchemaVersion = 14;
 
     #region Serialization
 

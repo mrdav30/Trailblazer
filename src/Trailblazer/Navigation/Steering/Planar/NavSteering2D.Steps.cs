@@ -180,8 +180,8 @@ public sealed partial class NavSteering2D
         if (_guide is not NavigationGuideLease route)
         {
             // Movement while waiting must still use the ordinary moved-origin checks.
-            if (_interruptedLeg && Pose.Center != previousCenter)
-                _interruptedLeg = false;
+            if (_trek.ResumeLeg && Pose.Center != previousCenter)
+                _trek.ResumeLeg = false;
             return;
         }
         if (_actor.Medium != TraversalMedium.Solid)
@@ -239,6 +239,11 @@ public sealed partial class NavSteering2D
         && !_heldTransition.HasValue && _preparedRegionalMap is string map && acceptedMapId == map
         && route.IsPlanarArrivalInRange(Pose.Center, map, radius);
 
+    // A new order and a deflection can land inside the same segment as
+    // committed progress. Neither has earned a shortcut past the source.
+    private bool CanResumeSolidLeg => _actor.Medium == TraversalMedium.Solid && !_heldTransition.HasValue
+        && !_requiresConnector && LastStepOutcome != NavigationStepOutcome.Deflected;
+
     private void ApplyGuideStatus(NavigationGuideStatus status)
     {
         GuidanceStatus = status;
@@ -248,11 +253,9 @@ public sealed partial class NavSteering2D
             bool interrupted = (_sideViewContinuesStage || _resumeSideView) && IsGrounded;
             // A preview can already have traveled when its source goes stale at commit.
             // An initial approach to the source has no such progress.
-            bool rejoin = _actor.Medium == TraversalMedium.Solid && !_heldTransition.HasValue
-                && !_requiresConnector && LastStepOutcome != NavigationStepOutcome.Deflected
-                && (_preparedPreview || _guide!.Value.CurrentStepIndex > 0);
+            bool rejoin = CanResumeSolidLeg && (_preparedPreview || _guide!.Value.CurrentStepIndex > 0);
             ReleaseGuide();
-            _interruptedLeg = rejoin;
+            _trek.ResumeLeg = rejoin;
             _resumeSideView = false;
             _sideViewContinuesStage = interrupted;
         }
@@ -262,7 +265,7 @@ public sealed partial class NavSteering2D
     {
         _guide?.Dispose();
         _guide = null;
-        _interruptedLeg = false;
+        _trek.ResumeLeg = false;
         _resumePreview = false;
         _sideViewContinuesStage = false;
         ReleaseConnectorValidation();

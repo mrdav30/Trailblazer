@@ -22,6 +22,9 @@ internal sealed partial class NavigationPlanarWork
     private readonly GridCoveredAddressCursor _cursor;
     private readonly SwiftList<GridPlanarLayer> _layers;
     private readonly NavigationRayWorkspace _workspace;
+    private NavigationPlanarEdgeCache? _edges;
+
+    internal NavigationPlanarEdgeCache Edges => _edges ??= new NavigationPlanarEdgeCache();
 
     internal NavigationPlanarWork(NavigationRayWorkspace workspace)
     {

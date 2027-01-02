@@ -22,29 +22,7 @@ correctness defects.
 
 ## Active Signals
 
-<a id="trb-benchmark-088"></a>
-
-### TRB-Benchmark-088 - Repeated regional scans on partially authored volumes
-
-**Medium, verified pending cost review.** [Sharing within one publication](done/benchmark-signal-evidence.md#partially-mapped-goal-regions)
-on `0f493911` plus the change cut candidate checks from 2,470 to 265
-for Scheduled A* and 3,211 to 271 for Flow. The last of ten walkers
-started on frame 15 / 12 instead of 80 / 103. A missing slot still
-binds every resulting guide to its original graph. Review [peak frames](done/benchmark-signal-evidence.md#pacing-the-crowd)
-and first-use storage. Recheck if partial maps rescan within the same
-queue and publication despite sufficient credits and buffer space.
-
-<a id="trb-benchmark-090"></a>
-
-### TRB-Benchmark-090 - First search costs for a planar crowd
-
-**Medium.** [#089’s initial burst](done/benchmark-signal-evidence.md#the-first-1000-orders)
-on `05a4c216` took 9.10 s for 1,000 Immediate A* orders and 6.86 s for
-Flow, before the first step. Even 128 orders with enough readers took
-over a second. Profile single and repeated origins at 1, 10, 128 and
-1,000. Separate swept-edge checks, endpoint work and extraction. Compare
-Scheduled pacing and [#082](#trb-benchmark-082) before changing retention.
-Preserve first answers, failure precedence, per-order budgets and tie order.
+No active signals.
 
 ## Experimental Signals
 
@@ -57,7 +35,8 @@ cut settled states from 92 to 19 on the line, but each route still
 needed extraction. Finishing the whole search first delayed the first
 answer by 17 frames. Promote only if later top-down or side-view orders
 repeatedly need the same valid field. Compare storage, extraction,
-first movement and independent action progress against on-demand delivery.
+first movement and independent action progress against on-demand delivery
+with [#090’s cheaper sweeps](done/benchmark-signal-evidence.md#first-planar-searches).
 
 ### Conditions for another experiment
 
@@ -77,6 +56,31 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-090"></a>
+
+### TRB-Benchmark-090 - First search costs for a planar crowd
+
+**Resolved 2027-01-01 (medium).** [Reusing clearance and exact edge lengths](done/benchmark-signal-evidence.md#first-planar-searches)
+cut submission time for 1,000 distinct Immediate orders from 8.72 to 0.61 s
+for A* and 6.74 to 0.57 s for Flow against `ff47353f`.
+All 32 replays matched. Scheduled searches
+preserved work charges and first movement. Accepted 1,328 B per eligible
+workspace on first use and [higher costs in some mixed startup runs](done/benchmark-signal-evidence.md#scheduled-controls)
+for faster crowd searches. Reopen if slot collisions or changing profiles
+prevent reuse on representative maps.
+
+<a id="trb-benchmark-088"></a>
+
+### TRB-Benchmark-088 - Repeated regional scans on partially authored volumes
+
+**Resolved 2027-01-01 (medium, `ff47353f`).** [Sharing within one publication](done/benchmark-signal-evidence.md#partially-mapped-goal-regions)
+cut candidate checks from 2,470 to 265 for Scheduled A* and 3,211 to 271 for Flow.
+The last of ten walkers started on frame 15 / 12 instead of 80 / 103.
+A missing slot still binds every resulting guide to its original graph.
+Accepted higher [peak frames](done/benchmark-signal-evidence.md#pacing-the-crowd)
+and first-use storage for earlier starts. Reopen if partial maps rescan within the same
+queue and publication despite sufficient credits and buffer space.
 
 <a id="trb-benchmark-089"></a>
 

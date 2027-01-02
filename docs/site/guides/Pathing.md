@@ -422,6 +422,14 @@ Collect results promptly. With every slot occupied by readers and the
 shared result, the scheduler can spend more frames checking starts.
 It can also restart a search if another query uses the workspace.
 
+On a single planar layer, repeated A* and Flow searches can reuse
+clearance and distance between neighboring cell centers in the same
+search workspace. A cache hit charges the same lookup and coverage
+work as the original sweep. Each order still computes its own entry
+cost. A new publication, world edit or profile change can discard this
+work. Supported side-view steps still check their ground.
+Use Scheduled acquisition to spread large bursts across frames.
+
 ### Sharing a spatial destination
 
 Suppose two walkers approach a plaza from opposite sides. Give each the

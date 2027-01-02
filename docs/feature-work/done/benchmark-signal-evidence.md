@@ -2,6 +2,124 @@
 
 Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
+## First planar searches
+
+For [#090](../benchmark-signal-hardening-backlog.md#trb-benchmark-090),
+repeat [#089’s setup](#immediate-planar-retries) on `ff47353f` and the
+change. Use Windows x64, .NET 10.0.16 Release, default JIT and the same
+pinned siblings. For walker i starting at zero, use (24 − i mod 25,
+floor(i / 25)) or repeat (24, 0). Submit exact orders to (28, 19).
+Use the repeated origin only to isolate search work. Putting hundreds
+of Navigators in one voxel exceeds its occupancy limit and produces
+warnings during movement.
+
+### What repeated
+
+In disposable builds, time admission, ordinary center sweeps, A*
+reconstruction and the Flow successor walk inside
+`NavigationPlanarRouteWork.Find`. Count calls to the body trace and
+their charges. With 1,000 distinct orders the sweeps took about 86%
+of search time for both algorithms. Admission took about 0.08% each.
+Extraction took 0.02% / 0.08%. Every sweep in this scene succeeded with
+one layer and two covered addresses.
+
+| Origins | Orders | A* sweeps before → after | Flow sweeps before → after |
+| --- | ---: | ---: | ---: |
+| Either | 1 | 1,159 → 1,159 | 1,563 → 1,563 |
+| Distinct | 10 | 19,171 → 2,580 | 22,542 → 2,906 |
+| Distinct | 128 | 337,857 → 3,365 | 355,529 → 3,868 |
+| Distinct | 1,000 | 2,516,130 → 3,877 | 1,955,650 → 3,876 |
+| Repeated | 10 | 11,590 → 1,159 | 15,630 → 1,563 |
+| Repeated | 128 | 148,352 → 1,159 | 200,064 → 1,563 |
+| Repeated | 1,000 | 1,159,000 → 1,159 | 1,563,000 → 1,563 |
+
+Distinct 1,000-order searches still expanded 647,000 / 504,500 nodes.
+They now skip over 99.8% of physical sweeps.
+
+Keep one bit per verified forward direction at each source slot.
+Sixteen tagged pages of 64 slots cover this floor. A colliding page
+evicts 64 entries. A hit charges the original work, uses the exact
+measured length and reads the forward destination’s toll. If a length
+differs by even one raw unit, leave that edge uncached. Short budgets
+take the ordinary path so the first failure and partial work still match.
+
+### Submission and pacing
+
+Run each origin pattern in a fresh process. Use 1, 10, 128 and 1,000
+Navigators in order, A* then Flow with a new world each time. Measure
+submission separately from the two following steps. These are median
+milliseconds across four pairs alternating launch order, including
+first use and tiering. A single order has no consistent win.
+
+| Origins | Orders | A* before → after | Flow before → after |
+| --- | ---: | ---: | ---: |
+| Distinct | 1 | 82.8 → 83.5 | 46.8 → 46.6 |
+| Distinct | 10 | 344.6 → 102.6 | 159.2 → 100.6 |
+| Distinct | 128 | 1,272 → 302 | 1,262 → 155 |
+| Distinct | 1,000 | 8,724 → 614 | 6,739 → 571 |
+| Repeated | 1 | 82.4 → 82.9 | 46.8 → 45.9 |
+| Repeated | 10 | 288.3 → 59.7 | 134.7 → 63.4 |
+| Repeated | 128 | 666 → 207 | 719 → 110 |
+| Repeated | 1,000 | 3,965 → 283 | 5,328 → 601 |
+
+The clearance-only screen took 868 / 753 ms at 1,000 distinct starts.
+Keeping lengths added 80 B and avoided rebuilding both cell prisms
+on a hit. The total increase was 1,328 B per used search workspace
+on x64, independent of crowd size. Both builds occasionally charged
+another 12,336 B to the first A* order, as in the
+[earlier startup check](#trb-benchmark-060---occupancy-storage-on-cached-wall-trips).
+The second distinct 1,000-walker Immediate step allocated 0 B in both.
+
+### Scheduled controls
+
+Count submission plus 64 complete steps on distinct starts. In the same
+mixed launch order, total median A* time at 10 / 128 walkers fell from
+324 / 178 ms to 96 / 148 ms, while Flow rose from 37 / 125 ms to
+101 / 208 ms. At 1,000 walkers A* took 303 → 307 ms (+4.7% cycles)
+and Flow took 203 → 137 ms. A separate `JitInfo` probe recorded a burst
+of 921 compiled methods during 10-walker A* on the baseline and during
+128-walker Flow on the candidate. Keep launch order fixed when checking
+startup. Advancing through the earlier cases faster can move compilation
+into later work.
+
+Run only Flow in fresh processes instead. Across four pairs, 10 walkers
+took 188 → 186 ms and 128 took 422 → 329 ms. For steady state, repeat
+the mixed sequence six times, creating new worlds. Take the median of
+the last three runs per process, then the median of four paired launches.
+Times include submission and all 64 steps in milliseconds.
+
+| Walkers | A* before → after | Flow before → after |
+| ---: | ---: | ---: |
+| 1 | 4.65 → 4.71 | 6.02 → 5.79 |
+| 10 | 59.02 → 14.49 | 13.51 → 13.29 |
+| 128 | 67.25 → 20.53 | 47.10 → 35.69 |
+| 1,000 | 122.91 → 75.74 | 110.60 → 89.77 |
+
+At 1,000, peak steps took 2.94 → 2.88 ms for A* and 3.14 → 2.84 ms
+for Flow. The lone A* run used 1.9% more cycles in the mixed sequence.
+Isolate one walker over 40 new worlds and take the last ten in each
+of four pairs. Median cycles shifted +0.5% / −0.3% with overlapping
+ranges. Neither algorithm had a clear single-order advantage.
+
+Alternating radii ⅜ and ¼ among 32 Immediate orders forces
+a miss on every profile switch. With the same repetition method over
+submission and two steps, cycles changed by less than 1% in either
+algorithm. The 10- and 32-order mixed-radius traces matched.
+
+Compare standalone steering with Navigator2D for each combination of
+size, origin pattern and algorithm over two Immediate and 64 Scheduled
+steps. All 32 traces matched within each build and their hashes matched
+across builds, including targets, accepted positions, headings, costs,
+status and arrival. At 1,000 distinct starts, 128 moved by the second
+Immediate step and 872 still lacked readers. Scheduled A* / Flow began
+on step 6 / 8 with 8 / 66 moving by step 64. Neither trip had finished.
+
+The cache can serve different goals when their routes reuse the same
+directed edges. It holds no route, frontier or graph lease.
+Keep [#082](../benchmark-signal-hardening-backlog.md#trb-benchmark-082)
+experimental. A new comparison needs repeated compatible Flow fields
+across cohorts and a gain beyond these cheaper individual searches.
+
 ## Partially mapped goal regions
 
 For [#088](../benchmark-signal-hardening-backlog.md#trb-benchmark-088),

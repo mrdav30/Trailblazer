@@ -142,6 +142,9 @@ public sealed partial class NavigationSideViewTests
         guide.StepCount.Should().Be(2);
         guide.TotalCost.Should().Be(Fixed64.One);
 
+        // The short capsule's clear edge cannot authorize a taller one.
+        Request(Fixed64.Half, GuideBudget(), out _).Should().Be(NavigationGuideStatus.NoPath);
+
         var grid = TestRequire.Grid(context, gridId);
         grid.TryGetVoxel(Cell(1).Index, out var destination).Should().BeTrue();
         grid.TryAddObstacle(TestRequire.NotNull(destination), context.World.AllocateObstacleToken()).Should().BeTrue();

@@ -27,9 +27,11 @@ internal partial class NavigationPlanarSearch
     private TraversalMedium _currentMedium;
     private readonly int _mapOrdinal;
     private int _layerCount;
-    private int _direction;
+    private byte _direction;
     private bool _incoming;
+    private bool _edgesBound;
     private VoxelIndex _current;
+    private int _currentSlot;
     private NavigationMapInstance _currentMap = null!;
     private int _currentMapOrdinal;
     private GridTopologyKind _topology;
@@ -117,7 +119,8 @@ internal partial class NavigationPlanarSearch
         _currentMedium = current.Medium;
         _currentMapOrdinal = current.Node.MapOrdinal;
         _currentMap = Graph.GetInstance(_currentMapOrdinal);
-        _currentMap.TryGetSlotIndex(current.Node.CellSlot, out _current);
+        _currentSlot = current.Node.CellSlot;
+        _currentMap.TryGetSlotIndex(_currentSlot, out _current);
         _topology = _currentMap.Map.GridBinding.Configuration.TopologyKind;
         _direction = 0;
         _incoming = incoming;
@@ -242,6 +245,57 @@ internal partial class NavigationPlanarSearch
         NavigationMapInstance toMap = _incoming ? _currentMap : adjacentMap;
         VoxelIndex from = _incoming ? adjacent : _current;
         VoxelIndex to = _incoming ? _current : adjacent;
+
+        // Flow enumerates incoming edges by subtracting the forward offset.
+        // Reuse only the exact forward source and direction, never the opposite edge.
+        var cache = GetEdgeCache();
+        int source = _incoming ? node.CellSlot : _currentSlot;
+        int direction = _direction - 1;
+        Fixed64 length = default;
+        bool replayed = cache != null && cache.TryReplay(source, direction, _meter, out length);
+        bool fits = true;
+        int covered = _meter.CoveredVoxelIntervals;
+        if (!replayed)
+        {
+            var status = MeasureLeg(fromMap, from, toMap, to, out length, out fits);
+            if (status != NavigationGuideStatus.Success)
+                return MapTraceFailure(status);
+        }
+
+        int slot = _incoming ? _currentSlot : node.CellSlot;
+        toMap.TryGetEffectiveCell(slot, out NavigationCell cell);
+        NavigationAreaRule rule = _policy.GetRequiredRule(cell.Area);
+        bool costFits = fits & TraversalEvaluator.TryAddEntryCosts(length, cell.EnterCost, rule.AdditionalEnterCost, out cost);
+        if (!costFits)
+            return NavigationTraversalEdgeAdvanceStatus.CostOverflow;
+        if (!replayed && cache != null && _meter.CoveredVoxelIntervals - covered == 2)
+            cache.Remember(source, direction, length);
+
+        neighbor = new NavigationMediumStateRef(node, _currentMedium);
+        return NavigationTraversalEdgeAdvanceStatus.Edge;
+    }
+
+    private NavigationPlanarEdgeCache? GetEdgeCache()
+    {
+        if (_layerCount != 1 || _currentMedium != _request.StartMedium
+            || (this is NavigationSideViewSearch && _currentMedium == TraversalMedium.Solid))
+            return null;
+
+        var cache = _proof.Edges;
+        if (!_edgesBound)
+        {
+            cache.Bind(Graph.GraphVersion, _world.ChangeSequence, _mapOrdinal, _request,
+                (this as NavigationSideViewSearch)?.Profile.AxisLength ?? Fixed64.Zero);
+            _edgesBound = true;
+        }
+        return cache;
+    }
+
+    private NavigationGuideStatus MeasureLeg(NavigationMapInstance fromMap, VoxelIndex from,
+        NavigationMapInstance toMap, VoxelIndex to, out Fixed64 length, out bool fits)
+    {
+        length = default;
+        fits = false;
         Vector2d start, end;
         Vector2d? bend = null;
         NavigationGuideStatus status;
@@ -255,34 +309,25 @@ internal partial class NavigationPlanarSearch
             start = source.Center.ToVector2d();
             end = destination.Center.ToVector2d();
             if (!NavigationPlanarWork.IsOrdinaryNeighbor(_topology, start, end))
-                return NavigationTraversalEdgeAdvanceStatus.Pending;
+                return NavigationGuideStatus.NoPath;
             status = Trace(fromMap, from, toMap, to, start, end, _currentMedium, NavigationGuideStatus.NoPath);
         }
         if (status != NavigationGuideStatus.Success)
-            return MapTraceFailure(status);
+            return status;
 
-        toMap.TryGetSlot(to, out int slot);
-        toMap.TryGetEffectiveCell(slot, out NavigationCell cell);
-        NavigationAreaRule rule = _policy.GetRequiredRule(cell.Area);
         Vector3d fromAnchor = new(start.X, Fixed64.Zero, start.Y);
         Vector3d toAnchor = new(end.X, Fixed64.Zero, end.Y);
-        bool costFits = bend is Vector2d waypoint
-            ? TryGetBentCost(fromAnchor, new Vector3d(waypoint.X, Fixed64.Zero, waypoint.Y), toAnchor,
-                cell.EnterCost, rule.AdditionalEnterCost, out cost)
-            : NavigationVolumeEdgeEvaluator.TryGetCost(fromAnchor, toAnchor, cell.EnterCost, rule.AdditionalEnterCost, out cost);
-        if (!costFits)
-            return NavigationTraversalEdgeAdvanceStatus.CostOverflow;
-
-        neighbor = new NavigationMediumStateRef(node, _currentMedium);
-        return NavigationTraversalEdgeAdvanceStatus.Edge;
+        fits = bend is Vector2d waypoint
+            ? TryGetBentLength(fromAnchor, new Vector3d(waypoint.X, Fixed64.Zero, waypoint.Y), toAnchor, out length)
+            : NavigationDistanceMath.TryCeiling(fromAnchor, toAnchor, out length);
+        return status;
     }
 
-    private static bool TryGetBentCost(Vector3d start, Vector3d bend, Vector3d end, Fixed64 enter, Fixed64 area, out Fixed64 cost)
+    private static bool TryGetBentLength(Vector3d start, Vector3d bend, Vector3d end, out Fixed64 length)
     {
         bool firstFits = NavigationDistanceMath.TryCeiling(start, bend, out Fixed64 first);
         bool secondFits = NavigationDistanceMath.TryCeiling(bend, end, out Fixed64 second);
-        return firstFits & secondFits & Fixed64.TryAdd(first, second, out Fixed64 length)
-            & TraversalEvaluator.TryAddEntryCosts(length, enter, area, out cost);
+        return firstFits & secondFits & Fixed64.TryAdd(first, second, out length);
     }
 
     private static NavigationTraversalEdgeAdvanceStatus MapTraceFailure(NavigationGuideStatus status) => status switch

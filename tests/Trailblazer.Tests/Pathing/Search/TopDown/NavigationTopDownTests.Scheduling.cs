@@ -36,8 +36,11 @@ public sealed partial class NavigationTopDownTests
     [InlineData(PathAlgorithm.FlowField)]
     public void ScheduledRoute_ReplaysExactCostAndRespectsSharedFrameSlices(PathAlgorithm algorithm)
     {
-        var first = ReplayScheduledRoute(algorithm);
-        ReplayScheduledRoute(algorithm).Should().Be(first);
+        using var context = CreateScheduledPlanarContext();
+        var first = ReplayScheduledRoute(context, algorithm);
+        ReplayScheduledRoute(context, algorithm).Should().Be(first);
+        using var fresh = CreateScheduledPlanarContext();
+        ReplayScheduledRoute(fresh, algorithm).Should().Be(first);
     }
 
     [Theory]
@@ -461,9 +464,10 @@ public sealed partial class NavigationTopDownTests
         }
     }
 
-    private static (int Frames, int Endpoints, int Nodes, int Edges) ReplayScheduledRoute(PathAlgorithm algorithm)
+    private static (int Frames, int Lookups, int Endpoints, int Nodes, int Edges) ReplayScheduledRoute(
+        TrailblazerWorldContext context, PathAlgorithm algorithm)
     {
-        using var context = CreateScheduledPlanarContext();
+        int lookups = 0;
         using var request = SchedulePlanar(context, algorithm);
         request.TryTakeTopDownGuide(out _).Should().BeFalse();
         int frames = 0;
@@ -482,6 +486,7 @@ public sealed partial class NavigationTopDownTests
             work.EndpointCandidateRemaining.Should().BeInRange(0, 1);
             work.NodeRemaining.Should().BeInRange(0, 1);
             work.EdgeRemaining.Should().BeInRange(0, 1);
+            lookups += work.LookupRemaining;
             endpoints += work.EndpointCandidateRemaining;
             nodes += work.NodeRemaining;
             edges += work.EdgeRemaining;
@@ -504,7 +509,7 @@ public sealed partial class NavigationTopDownTests
             }
         }
         request.TryTakeTopDownGuide(out _).Should().BeFalse();
-        return (frames, endpoints, nodes, edges);
+        return (frames, lookups, endpoints, nodes, edges);
     }
 
     private static NavigationGuideStatus RequestPlanar(TrailblazerWorldContext context, PathAlgorithm algorithm,

@@ -118,6 +118,13 @@ public sealed partial class NavigationTopDownTests
         Check(RouteBudget(edges: 1), NavigationGuideStatus.Success);
         output.Should().Equal(start, end);
 
+        // Both endpoints and the two-address sweep count even on a warm search.
+        output[0] = end;
+        output[1] = start;
+        Check(RouteBudget(covered: 3), NavigationGuideStatus.BudgetExceeded);
+        Check(RouteBudget(covered: 4), NavigationGuideStatus.Success);
+        output.Should().Equal(start, end);
+
         FindRoute(context, start, start, Fixed64.Quarter, algorithm, output, out int count, out Fixed64 cost)
             .Should().Be(NavigationGuideStatus.Success);
         count.Should().Be(1);

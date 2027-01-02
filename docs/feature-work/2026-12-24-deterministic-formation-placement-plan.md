@@ -50,7 +50,7 @@ actions out of the first implementation.
 
 ## F1 — Establish when a radius is enough
 
-**Measured on 2027-01-01. Awaiting design review before F2.** See the
+**Measured on 2027-01-01. Reviewed before F2.** See the
 [replay inputs, results and limits](done/2027-01-01-formation-placement-controls.md).
 
 | Host intent | F1 result | Recommendation |
@@ -85,35 +85,77 @@ actions out of the first implementation.
   ticket waits, vetoes, first displacement and final spacing.
   A walker waiting on a route has not proved that a station is occupied.
 
-F1 used existing APIs. Decide whether to prototype opt-in placement
-for exclusive work while keeping the current defaults.
+F1 review chose to test opt-in placement for exclusive work while
+keeping existing trek defaults.
 
 ## F2 — Prove assignment with public calls
 
-Use the existing test project to model a host issuing one order. Give it
-an ordered set of authored positions first. Compare that with a bounded
-nearest-available search around the marker. Reuse the [destination probe
-work](2026-12-07-navigation-destination-probes-plan.md) for placement checks
-where available. A valid location still needs a route from this actor.
+**Measured on 2027-01-01. Review before F3.** A host can choose a
+place before departure and wait until there is room to approach it.
+No new runtime API was needed to prove the handoff. See the
+[public examples and replay controls](done/2027-01-01-formation-placement-controls.md#assignment-and-route-handoff).
 
-- Keep the original objective, assigned endpoint and accepted pose separate.
-  Resolve top-down centers on the selected layer and spatial feet on the
-  selected surface. Check map, medium, clearance, profile, area policy and
-  overlapping footprints, including mixed radii and exact tangency.
-- Before issuing distinct treks, verify how per-actor endpoints affect
-  membership. Local forces currently identify peers by group and shared
-  destination. Compare keeping a common approach until the final leg with
-  assigning places up front. Preserve peer intent without silently grouping
-  unrelated orders or letting an offset move an assigned endpoint again.
-- Start with stable actor order and deterministic candidate ties. Include
-  a case where actor A can reach either station and B can reach only one.
-  Compare a bounded reassignment with greedy selection. Distinguish a
-  poor assignment from genuine lack of space. Measure successful assignments,
-  crossings, route checks and work before choosing the algorithm.
+| Order | What worked | What to preserve |
+| --- | --- | --- |
+| Pursue a player | Updating a shared region after meaningful movement kept ten pursuers moving when overlap was allowed. | Let the host choose contact rules, cadence and when to engage. No station allocation. |
+| Staff a mine | [Seven places for ten workers](../../tests/Trailblazer.Tests/Navigation/MovementGroups/TopDownStationOrderTests.cs) needed seven route checks. [Two different profiles](../../tests/Trailblazer.Tests/Navigation/MovementGroups/SpatialStationAssignmentTests.cs) needed one exchange to place both. | Keep a stable candidate order and bound the checks. A worker without proof may still have a place. |
+| March in ranks | On open ground all 64 reached their translated places under a position veto. Choosing each actor’s nearest free place got only 12 there in top-down. | Prefer the authored rank and file. Change travel order when space narrows and restore the intended shape beyond it. |
 
-Review the smallest working host example before adding API. If the host can
-already express the policy cleanly, publish the example. Otherwise identify
-exactly which shared decision or lifecycle the library must own.
+### One order for a squad
+
+Separate the **travel objective** from **who belongs where**. In the
+[64-walker gate](done/2027-01-01-formation-placement-controls.md#shared-travel-and-distinct-finishes),
+sharing the approach and splitting beyond the opening got everyone moving
+by frame 44 and into 64 distinct places by 184 with spatial Flow.
+Individual goals from departure took 1,047 and 1,185. This run allowed
+overlap. The [open-ground controls](done/2027-01-01-formation-placement-controls.md#pursuit-shared-travel-and-ranks)
+show why directing every member toward the center can jam a solid squad.
+
+Today a movement group coordinates local behavior. Each member requests
+guidance. [Spatial Flow](../site/guides/Pathing.md) can share a field
+across covered origins. [Top-down Flow](../site/guides/Pathing.md#planar-scheduling-rules)
+can continue the search for compatible exact goals and still extracts
+a route per origin. A* from different starts generally needs separate
+paths. Keep each actor's clearance, accepted progress and pending
+action independent.
+
+[One search for a squad](done/2027-01-01-formation-placement-controls.md#one-search-for-a-squad)
+worked under specific conditions. A covering origin first brought
+spatial Flow down to one build across 64 initial requests. In a
+separate top-down host, one centerline and 60 distinct leg checks
+took a 4 × 4 squad through a two-wide gate and back into rank.
+Closing one file invalidated eight paths while the centerline stayed
+clear. The host knew when and where to narrow the formation.
+
+Keep assignment independent of travel. Before adding automatic
+formation travel, prove how a squad discovers usable width, narrows
+to files, yields to a blocked member and reforms when there is room.
+Compare against individual orders and shared Flow in both dimensions.
+Count first movement and waiting as well as intact ranks and arrival.
+Leave automatic regrouping out of pursuit and ordinary group orders.
+
+### Decision for F3
+
+Recommend an opt-in standalone assignment batch over authored places.
+Keep the first operation small. Share stable ownership and bounded
+reassignment across top-down and spatial. Let each native path check
+the resolved cell or foot, layer, traversal, clearance and policy.
+Check footprints against other assignments, allowing tangency. The
+examples start with mutually separated stations. Side-view stays out
+of scope.
+
+- Distinguish a provisional choice, a proven route, a place held for
+  this order and physical arrival. Give the host an explicit result
+  when work runs out. Avoid synchronous proof for the entire crowd
+  ([large-order evidence](done/2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)).
+- Keep the travel policy replaceable. The host can use exact orders,
+  a shared approach or files. Recheck from accepted poses before the
+  final leg. Preserve squad identity separately when exact orders
+  leave the movement group. Don't apply another formation offset.
+- In F4, test a failed handoff in both acquisition modes. A Scheduled
+  replacement can retire an old route before the new result arrives.
+  Decide how to preserve intent and claims without promising atomic
+  route replacement.
 
 ## F3 — Make distinct placement optional and discoverable
 

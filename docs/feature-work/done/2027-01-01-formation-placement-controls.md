@@ -1,4 +1,4 @@
-# Formation placement controls before assignment
+# Formation placement controls
 
 [F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
 on Trailblazer `ab238102`, Windows x64, .NET 10.0.16. Use the
@@ -333,7 +333,7 @@ measured the retries and completed the full 64 steps after the fix.
 
 ## Verification boundary
 
-Release and ReleaseLean agreed on 144 matched spatial room comparisons
+In F1, Release and ReleaseLean agreed on 144 matched spatial room comparisons
 between standalone and controller, 129 top-down pairs, the pursuit and
 spatial scale checks, the 96-crowd gate matrices, cached A* walls, M6
 and the Gravitas pair and room controls. The top-down comparisons covered
@@ -343,3 +343,207 @@ scale comparisons ran in Release only. Standalone and controller agreed
 in all 46, including the two-step Immediate cases. The full 64-step
 Immediate top-down run at 1,000, cross-OS replay and elapsed-time
 comparisons remain unverified.
+
+## Assignment and route handoff
+
+[F2](../2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls)
+used `b1532171` with its five CI pins on Windows x64, .NET 10.0.16.
+The two public examples ran in Release and ReleaseLean. A separate
+Release client ran them outside the friend assembly. The larger
+comparisons below used disposable Release hosts. Count simulation steps
+from submission. Synchronous route checks happen before step one.
+
+### Small orders
+
+- [Top-down](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/TopDownStationOrderTests.cs).
+  Ten workers in single file, seven places beyond the entrance. Check
+  each assigned route once. Send the front worker farthest. Keep the
+  others behind a vetoed leader, then switch each from the common
+  approach to its exact place after its accepted center reaches X = 10.
+  Seven arrive, three wait without an order. Adjacent half-radius
+  workers can touch. Deduplicate resolved cells before assigning them.
+- [Spatial](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/SpatialStationAssignmentTests.cs).
+  A can use either place. B can stand at both, but can't reach the far
+  one through a restricted area or narrow opening. First fit leaves B
+  out. In four checks (A near, B far, B near, A far), move A to the far
+  station and give B the near one. Both finish at the assigned feet.
+  Each check releases its lease. Neither a legal endpoint nor an earlier
+  route check guarantees that the final order will succeed.
+
+[The host](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/StationOrder.cs)
+supplies stable orders and mutually clear places. It tries one exchange
+before moving anyone. A longer chain could still work. Treat exhausted
+proof work as undecided. Both examples check Immediate and Scheduled
+A* and Flow. Group 7 applies during the approach. Individual final orders
+leave the group to prevent a second offset. Keep squad identity separately.
+[Group eligibility](../../site/guides/NavSteering.md#movement-groups)
+also depends on the destination.
+
+In a separate refusal check, replace the final goal with X = 18 beyond
+the aisle or the Gas cell at X = 7. Both algorithms agreed. Top-down
+Immediate rejected the order and continued from X = 10 to 13 over 12
+steps in group 7. Scheduled accepted the replacement as pending, then
+reported `InvalidEnd` and stayed at 10. Spatial dropped the group in both
+modes and stayed at X = 1¼ with `InvalidEnd`. A host that needs the
+previous order must retain that intent explicitly. Test replacement
+separately from releasing a claim in F4.
+
+### Pursuit, shared travel and ranks
+
+Repeat the ten-walker pursuit in Scheduled mode. Use group 7, radius
+one, a player moving from X = 9 to 16, reversing at step 160 and
+returning to 4. On the planar grid update the marker in whole cells.
+Replacing even unchanged orders every step (3,990 replacements) kept all
+ten waiting. Checking every 16 steps and requiring one unit of change
+(100 replacements) got all ten across and back by step 400 with overlap
+allowed, leaving 45 overlapping pairs. Under the same strict position
+veto as F1, one made it through and back in top-down and spatial Flow.
+In spatial A* six went through and none of those six got back. Giving
+each pursuer a permanent place would address a different problem.
+
+Repeat the [spatial gate](#shared-travel-and-distinct-finishes), varying
+only the accepted X at which each walker switches to its assigned goal.
+With overlap allowed all 64 reached distinct places. Switching in the
+opening at X = 10 took Flow 402 frames and 123,728 active overlapping
+pair-frames. One cell beyond it took 184 and 13,161. At X = 12 it
+took 190 and 14,173. A* finished on 180, 174 and 181 respectively.
+Distance to the marker alone says little about room to spread out.
+
+On open ground, set j = 63 − i for actor i. Start at (1 + j mod 8,
+2 + floor(j / 8)), translate by 11 along X and leave Z unchanged.
+Compare individual final orders,
+one shared point (16, 5) or a point per file (19, original Z), then
+switch at X = 11. Use Scheduled acquisition and no group. On the
+22 × 12 top-down floor first check all 64 individual routes in each
+case. Use the default scheduler, 32 Hz, radius ⅜, ⅛ unit steps and
+the route budget below. Reject any proposed endpoint
+closer than ¾ to another center in actor order. Keep arrivals present.
+This veto tests congestion without a physics solver. Count arrivals by
+step 384, with Flow first and A* second.
+
+| Approach | Spatial arrivals | Top-down arrivals | Top-down last start | Top-down last arrival |
+| --- | ---: | ---: | ---: | ---: |
+| Preserve rank from the start | 64 / 64 | 64 / 64 | 149 / 146 | 236 / 233 |
+| One shared point | 53 / 53 | 1 / 1 | 31 / 171 | Incomplete |
+| One point per file | 64 / 64 | 64 / 64 | 30 / 187 | 118 / 275 |
+
+For individual top-down orders compare preserving rank with giving
+each actor the free place nearest itself or nearest (16, 5). Score
+squared distance, then ascending X and Z. Each nearest pass examined
+2,080 free places. All three policies proved 64 routes. The straight
+start-to-place segments had 0, 680 and 1,040 interior crossings respectively
+(exclude touching and collinear pairs). These are assignment comparisons,
+not measured path intersections. Under the veto, 64, 12 and one arrived
+with either algorithm. Adding a wall at X = 10 open only at Z = 5 left
+just one arrival even with file targets. Passing through a bottleneck
+needs its own travel order.
+
+### One search for a squad
+
+Repeat the spatial gate with group 7 prewarmed, local weights zero,
+overlap allowed and individual final orders at X ≥ 11. Read the
+acquisition counters after the trip. In F1's reversed order there
+were eight Flow build starts. First and last motion were on 18 and
+44, last arrival on 184. Instead assign starts in ascending grid
+order (X fastest), moving (1, 9) to the front and keeping the same
+destination for each starting position. There was **one build start**
+and 55 shared follower checkouts. First and last motion were on 24
+and 37, last arrival on 171. Both ended in 64 places. With just the
+common goal, ascending order alone took two build starts. The group
+still issued 64 initial requests. Direct travel can skip the field
+and a build can continue earlier work. Ordering for coverage can
+delay the first walker.
+
+For a tighter test send a 4 × 4 squad east across a wall two cells
+deep at X = 10 and 11. Open Z = 5 and 6. Start at X = 5, 4, 3, 2,
+each rank ordered Z = 5, 6, 4, 7. Assign the same shape 14 units east.
+Keep the ⅛ unit steps and ⅜ radius.
+
+**One top-down search.** On the static floor, call `FindTopDownRoute`
+once from (2, 5) to (19, 5). Project each member's portion of that
+straight route into its file. Use `ValidateTopDownLeg` once per distinct
+directed edge for these identical profiles. Reject an invalid plan before
+anyone moves. The host advances one edge over eight steps, holding both
+ends until accepted. Start a leg in actor order when its destination
+is free. Count overlapping pairs after each step. Both algorithms
+gave the same results.
+
+| Opening | March order | Individual legs | Distinct checks | Outcome |
+| --- | --- | ---: | ---: | --- |
+| Two wide | Keep four files | 224 | 68 | Eight invalid routes |
+| Two wide | Merge at X = 7 into the nearer open file, spread at 13 | 240 | 60 | 16 in place by 208 |
+| Only Z = 5 | Same two files | 240 | 60 | Eight invalid routes |
+| Only Z = 5 | Single file, spread at 13 | 256 | 56 | 16 in place by 460 |
+
+For single file, let each member enter X = 7 once the preceding one
+reaches 8. Both successful marches started everyone by step 25 with
+zero overlapping pairs. The centerline stayed open throughout. This
+host knew the opening and controlled movement itself. It used no
+Navigator, physics, actions or live edits. It did not prove a general
+way to discover corridors or handle a displaced soldier.
+
+**Using steering instead.** Repeat with the two-wide opening and
+Scheduled calls in both modes. Apply the strict position veto and
+prewarm the common group. For two files,
+use separate ungrouped orders toward (19, 5) or (19, 6), whichever is
+nearer. Replace from each accepted X ≥ 12 with the assigned exact
+destination. Count exact finishes by step 384, Flow first and A* second.
+
+| Travel order | Top-down | Spatial |
+| --- | ---: | ---: |
+| Individual from departure | 16 / 16 | 9 / 2 |
+| One group to (17, 5) | 3 / 3 | 2 / 16 |
+| Two files released together | 16 / 16 | 9 / 16 |
+| Two files with a two-unit head start | 16 / 16 | 16 / 16 |
+
+Use zero local weights in this comparison. The last case issues each
+order once the preceding member in its file advances two units. Last
+starts were 165 / 165 top-down and 228 / 138 spatial. Waiting to start
+is a real cost. With `GroupBehaviorWeights.Default` the one-group
+case reached 1 / 1 and 2 / 4. Standalone and Navigator traces matched
+across 44 pairs per dimension including later splits and different
+release rules. Register standalone neighbors with GridForge for this
+comparison. Omitting planar registration changed all six traces with
+nonzero weights. These controls compare orders and pacing. They do
+not measure the CPU cost of the host's planning or guarantee passage.
+
+### Check route costs before assigning a crowd
+
+On an open top-down floor with C columns of actors and H rows, use
+(2C + 2) × H unit cells. For actor i set j = CH − 1 − i, start at
+(j mod C, floor(j / C)) and translate the destination by C + 2 along
+X. For the common approach use (2C + 1, floor(H / 2)) or retain the
+original Z per file. Switch after accepted X reaches C + 1. Count
+Scheduled Navigator starts in the first 64 steps with overlap allowed.
+
+| C × H | Individual Flow / A* | Shared Flow / A* | By file Flow / A* |
+| --- | ---: | ---: | ---: |
+| 16 × 8 | 23 / 22 | 115 / 16 | 128 / 17 |
+| 25 × 40 | 7 / 5 | 64 / 2 | 60 / 4 |
+
+Individual orders checked the exact route before submission. The other
+two used provisional places without preflight. These controls include
+different cache histories and cover starts only. Scanning all free
+stations for the nearest took 500,500 comparisons at 1,000. Even
+checking just one route per member synchronously is expensive.
+
+To isolate [#090](../benchmark-signal-hardening-backlog.md#trb-benchmark-090),
+repeat only the individual preflight on the 52 × 40 floor. Use layer 1,
+Solid, unit cost, no restrictions, Jump capability, radius ⅜, one
+reused 4,096-address buffer and `NavigationWorkBudget(1048576, 128, 4096,
+32768, 512, 128, 128, 128, 8192, 16384, 0)`. Call `FindTopDownRoute`
+serially in actor order on a fresh world per algorithm. Count successful
+cache replays and fresh edge sweeps. In isolated builds vary only
+[Pages](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarEdgeCache.cs).
+
+| 64-slot pages | A* sweeps | Flow sweeps | A* hits | Flow hits |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2,487,392 | 2,444,480 | 1,201,058 | 1,054,770 |
+| 32 | 8,018 | 11,756 | 3,680,432 | 3,487,494 |
+| 64 | 8,018 | 8,018 | 3,680,432 | 3,491,232 |
+
+All routes succeeded with matching hashes over costs, lengths and cell
+coordinates. The 8 × 8 actor control used 502 sweeps in every case.
+At 32 pages each lane needs 1,088 additional bytes of array contents.
+A larger floor can still evict useful entries. Compare bounded layouts
+before changing the default.

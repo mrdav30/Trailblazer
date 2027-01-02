@@ -22,7 +22,25 @@ correctness defects.
 
 ## Active Signals
 
-No active signals.
+<a id="trb-benchmark-090"></a>
+
+### TRB-Benchmark-090 - First search costs for a planar crowd
+
+**Reopened 2027-01-01 (high) for page collisions.** In
+[F2's 1,000-member preflight](done/2027-01-01-formation-placement-controls.md#check-route-costs-before-assigning-a-crowd)
+on `b1532171`, 16 pages forced 2,487,392 A* and 2,444,480 Flow sweeps.
+With 32 pages those fell to 8,018 and 11,756 with matching route hashes.
+Compare bounded page layouts against adding 1,088 B per search lane.
+Repeat on larger and sparse floors, mixed profiles and ordinary small
+orders. Check work charges, edits, first movement and startup costs.
+
+**Retained result.** [Reusing clearance and exact edge lengths](done/benchmark-signal-evidence.md#first-planar-searches)
+cut submission time for 1,000 distinct Immediate orders from 8.72 to 0.61 s
+for A* and 6.74 to 0.57 s for Flow against `ff47353f`.
+All 32 replays matched. Scheduled searches
+preserved work charges and first movement. Accepted 1,328 B per eligible
+workspace on first use and [higher costs in some mixed startup runs](done/benchmark-signal-evidence.md#scheduled-controls)
+for faster crowd searches.
 
 ## Experimental Signals
 
@@ -56,19 +74,6 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
-
-<a id="trb-benchmark-090"></a>
-
-### TRB-Benchmark-090 - First search costs for a planar crowd
-
-**Resolved 2027-01-01 (medium).** [Reusing clearance and exact edge lengths](done/benchmark-signal-evidence.md#first-planar-searches)
-cut submission time for 1,000 distinct Immediate orders from 8.72 to 0.61 s
-for A* and 6.74 to 0.57 s for Flow against `ff47353f`.
-All 32 replays matched. Scheduled searches
-preserved work charges and first movement. Accepted 1,328 B per eligible
-workspace on first use and [higher costs in some mixed startup runs](done/benchmark-signal-evidence.md#scheduled-controls)
-for faster crowd searches. Reopen if slot collisions or changing profiles
-prevent reuse on representative maps.
 
 <a id="trb-benchmark-088"></a>
 

@@ -22,10 +22,9 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Next, [prove formation assignment with public calls](2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls).
-Choose places early and test switching from a shared approach near the goal.
-Use [the updated planar search baseline](done/benchmark-signal-evidence.md#first-planar-searches)
-to separate placement costs from route acquisition.
+Review [formation assignment and travel](2026-12-24-deterministic-formation-placement-plan.md#f2--prove-assignment-with-public-calls)
+before F3. Investigate [planar cache collisions](benchmark-signal-hardening-backlog.md#trb-benchmark-090)
+before relying on route checks for large orders.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)
 remains on the [release path](../RELEASING.md#branch-validation-and-dependency-order).
